@@ -46,6 +46,29 @@ public class User {
     @Column(name = "fcm_token")
     private String fcmToken;
 
+    // Pedido de alta como médico: todo null si el usuario nunca lo hizo. Estas
+    // columnas son VARCHAR, no enums nativos como "role".
+    @Column(name = "doctor_specialty", length = 100)
+    private String doctorSpecialty;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "doctor_license_type", length = 20)
+    private LicenseType doctorLicenseType;
+
+    @Column(name = "doctor_license_number", length = 20)
+    private String doctorLicenseNumber;
+
+    // Solo para matrículas provinciales
+    @Column(name = "doctor_license_province", length = 100)
+    private String doctorLicenseProvince;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "doctor_request_status", length = 20)
+    private DoctorRequestStatus doctorRequestStatus;
+
+    @Column(name = "doctor_requested_at")
+    private LocalDateTime doctorRequestedAt;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -61,5 +84,16 @@ public class User {
         PATIENT,
         CAREGIVER,
         DOCTOR
+    }
+
+    public enum LicenseType {
+        NATIONAL,
+        PROVINCIAL
+    }
+
+    public enum DoctorRequestStatus {
+        PENDING,
+        APPROVED,
+        REJECTED
     }
 }

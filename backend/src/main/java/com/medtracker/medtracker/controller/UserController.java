@@ -1,6 +1,7 @@
 package com.medtracker.medtracker.controller;
 
 import com.medtracker.medtracker.dto.AccountDeactivationRequestDTO;
+import com.medtracker.medtracker.dto.DoctorApplicationRequestDTO;
 import com.medtracker.medtracker.dto.DoctorSummaryDTO;
 import com.medtracker.medtracker.dto.FcmTokenUpdateRequestDTO;
 import com.medtracker.medtracker.dto.UserDTO;
@@ -49,6 +50,15 @@ public class UserController {
         userService.updateFcmToken(principal, request.getFcmToken());
     }
 
+    // Pedir ser médico (solo un paciente, para sí mismo; no se acepta ningún id).
+    // Queda pendiente hasta que un operador lo apruebe. Responde 204 sin body.
+    @PutMapping("/me/doctor-request")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void requestDoctor(@AuthenticationPrincipal AuthenticatedUser principal,
+                              @Valid @RequestBody DoctorApplicationRequestDTO request) {
+        userService.requestDoctor(principal, request);
+    }
+
     // Baja de la propia cuenta (la del Bearer; no se acepta ningún id). Pide la
     // contraseña actual y responde 204 sin body.
     @PostMapping("/me/deactivate")
@@ -70,9 +80,10 @@ public class UserController {
         return ResponseEntity.ok(new UserSummaryDTO(user));
     }
 
-    // Con ?role=DOCTOR lista los médicos (id y nombre) para elegir uno al agendar
-    // una cita. Con cualquier otro filtro, o sin filtro, devuelve solo al propio
-    // usuario y a sus vinculados, en versión reducida (sin fcmToken).
+    // Con ?role=DOCTOR lista los médicos (id, nombre y, si están aprobados,
+    // especialidad y matrícula) para elegir uno al agendar una cita. Con cualquier
+    // otro filtro, o sin filtro, devuelve solo al propio usuario y a sus
+    // vinculados, en versión reducida (sin fcmToken).
     @GetMapping
     public ResponseEntity<List<?>> findAll(@AuthenticationPrincipal AuthenticatedUser principal,
                                            @RequestParam(required = false) User.Role role) {
