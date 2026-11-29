@@ -117,6 +117,8 @@ Cubre parte de CU-09 del lado del paciente. La pestaña Citas lista las citas pr
 - **Próximas:** no canceladas y con fecha futura, de la más cercana a la más lejana. Las que agendó el médico dicen "Esperando tu confirmación" y tienen el botón **Confirmar** (`PUT /medical-appointments/{id}/status?status=CONFIRMED`): hasta que el paciente confirma, el médico no puede ver su historial médico. Todas tienen **Cancelar cita** (`status=CANCELLED`), que pide confirmación porque una cita cancelada no se puede reabrir.
 - **Anteriores y canceladas:** de la más reciente a la más vieja, solo de lectura. Una pendiente que ya pasó dice "No se confirmó".
 
+**Aviso de citas por confirmar:** la pestaña Citas del paciente muestra cuántas citas agendadas por el médico esperan su confirmación y todavía no pasaron. La cuenta se actualiza al abrir la app, al volver a primer plano y cada vez que la pantalla de Citas carga, confirma o cancela, así baja en el momento.
+
 El médico ve la misma pestaña con sus citas: el nombre del paciente aparece recién cuando el paciente confirma (antes, el backend no lo informa y se muestra "Paciente sin confirmar"), las pendientes dicen "Esperando que el paciente confirme" y solo puede cancelarlas, porque confirmar es del paciente.
 
 **Nueva cita** (solo el paciente): busca al médico por nombre (sin tildes ni mayúsculas, hasta 5 resultados y nada con el buscador vacío) y lo elige por su id, así dos médicos con el mismo nombre no se confunden; elige la fecha (de hoy en adelante) y la hora entre turnos de 30 minutos de 08:00 a 17:30 (si es hoy, solo los que no pasaron), y escribe el motivo (hasta 255 caracteres). Avisa que agendar le da al médico acceso al historial médico. La cita nace confirmada (`POST /medical-appointments/register`). Si el médico ya tiene otra cita a menos de 30 minutos, el backend responde 409 y se muestra su mensaje. El backend no informa los turnos libres, así que la app no puede ocultar los ocupados.
@@ -183,7 +185,7 @@ frontend/
 │   │   ├── DoctorRequestFields, ProvincePicker # Formulario de matrícula y desplegable de provincias con buscador
 │   │   └── OfflineBanner # Aviso de que se muestran datos guardados (dentro de Screen)
 │   ├── navigation/         # RootNavigator, pestañas de cada rol, TreatmentsStack, AppointmentsStack, ProfileStack, DoctorPatientsStack, CaregiverStack y las pestañas del paciente elegido (CaregiverPatientTabs), headerOptions y lista de pantallas (types.ts)
-│   ├── context/            # AuthContext (sesión), ActivePatientContext (de qué paciente son los datos) y DoctorRequestNoticeContext (aviso de pedido de médico rechazado)
+│   ├── context/            # AuthContext (sesión), ActivePatientContext (de qué paciente son los datos), DoctorRequestNoticeContext (aviso de pedido de médico rechazado) y PendingAppointmentsContext (cantidad de citas por confirmar)
 │   ├── hooks/
 │   │   ├── useDoseNotificationsSync.ts # Recalcula las notificaciones al entrar y al volver a primer plano
 │   │   ├── useFlashScrollIndicators.ts # Muestra la barra de scroll al abrir una lista en iOS

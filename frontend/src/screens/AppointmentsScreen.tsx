@@ -1,12 +1,13 @@
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, SectionList, StyleSheet, Text, View } from 'react-native';
 import AppButton from '../components/AppButton';
 import AppointmentCard from '../components/AppointmentCard';
 import EmptyState from '../components/EmptyState';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
+import { usePendingAppointments } from '../context/PendingAppointmentsContext';
 import { useFlashScrollIndicators } from '../hooks/useFlashScrollIndicators';
 import type { AppointmentsStackParamList } from '../navigation/types';
 import { ApiError } from '../services/api';
@@ -32,6 +33,7 @@ export default function AppointmentsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const { reportAppointments } = usePendingAppointments();
   const listRef =
     useFlashScrollIndicators<SectionList<MedicalAppointment, AppointmentSection>>(!loading);
 
@@ -54,6 +56,12 @@ export default function AppointmentsScreen() {
       load();
     }, []),
   );
+
+  useEffect(() => {
+    if (!loading && !error) {
+      reportAppointments(appointments);
+    }
+  }, [appointments, loading, error, reportAppointments]);
 
   function handleRefresh() {
     setRefreshing(true);

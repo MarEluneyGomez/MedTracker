@@ -9,6 +9,10 @@ import {
   DoctorRequestNoticeProvider,
   useDoctorRequestNotice,
 } from '../context/DoctorRequestNoticeContext';
+import {
+  PendingAppointmentsProvider,
+  usePendingAppointments,
+} from '../context/PendingAppointmentsContext';
 import TreatmentsStack from './TreatmentsStack';
 import { useDoseNotificationsSync } from '../hooks/useDoseNotificationsSync';
 import { useOpenTodayOnNotificationTap } from '../hooks/useOpenTodayOnNotificationTap';
@@ -19,7 +23,9 @@ const Tab = createBottomTabNavigator();
 export default function PatientTabs() {
   return (
     <DoctorRequestNoticeProvider>
-      <PatientTabNavigator />
+      <PendingAppointmentsProvider>
+        <PatientTabNavigator />
+      </PendingAppointmentsProvider>
     </DoctorRequestNoticeProvider>
   );
 }
@@ -29,6 +35,7 @@ function PatientTabNavigator() {
   useOpenTodayOnNotificationTap();
   usePushTokenRegistration();
   const { hasRejectionNotice } = useDoctorRequestNotice();
+  const { awaitingConfirmationCount } = usePendingAppointments();
   return (
     <Tab.Navigator
       screenOptions={{
@@ -75,6 +82,11 @@ function PatientTabNavigator() {
         component={AppointmentsStack}
         options={{
           title: 'Citas',
+          tabBarBadge: awaitingConfirmationCount > 0 ? awaitingConfirmationCount : undefined,
+          tabBarAccessibilityLabel:
+            awaitingConfirmationCount > 0
+              ? `Citas, ${awaitingConfirmationCount} por confirmar`
+              : undefined,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="calendar-outline" color={color} size={size} />
           ),
