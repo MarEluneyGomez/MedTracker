@@ -39,6 +39,12 @@ export default function ProfileScreen() {
           {user.role === 'PATIENT' ? (
             <AppButton title="Mis cuidadores" onPress={() => navigation.navigate('Caregivers')} />
           ) : null}
+          {user.role === 'PATIENT' ? (
+            <AppButton
+              title="Quiero ser médico"
+              onPress={() => navigation.navigate('DoctorRequest')}
+            />
+          ) : null}
           <AppButton title="Cerrar sesión" onPress={signOut} />
         </View>
       </View>

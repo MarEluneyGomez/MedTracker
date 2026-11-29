@@ -145,8 +145,12 @@ async function renewToken(expiredToken: string): Promise<string | null> {
   if (authToken !== expiredToken) {
     return authToken;
   }
+  return renewSessionNow();
+}
+
+export function renewSessionNow(): Promise<string | null> {
   if (!renewSession) {
-    return null;
+    return Promise.resolve(null);
   }
   pendingRenewal ??= renewSession().finally(() => {
     pendingRenewal = null;

@@ -1,6 +1,12 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Alert } from 'react-native';
-import { ApiError, UNAUTHORIZED, setAuthToken, setSessionRenewer } from '../services/api';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { Alert, AppState } from 'react-native';
+import {
+  ApiError,
+  UNAUTHORIZED,
+  renewSessionNow,
+  setAuthToken,
+  setSessionRenewer,
+} from '../services/api';
 import { clearCache } from '../services/cache';
 import { clearPendingDoseActions } from '../services/pendingDoseActions';
 import { cancelDoseNotifications } from '../services/doseNotifications';
@@ -16,6 +22,7 @@ import {
   type RegisterData,
   type Session,
 } from '../services/auth';
+import { getOwnProfile } from '../services/users';
 import type { User } from '../types/api';
 
 type AuthContextValue = {
@@ -24,6 +31,7 @@ type AuthContextValue = {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (data: RegisterData) => Promise<void>;
   signOut: () => Promise<void>;
+  reloadUser: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -38,6 +46,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Las sesiones guardadas antes de la sesión renovable no tienen refresh token: se pide login
       if (saved?.refreshToken) {
         startSession(saved);
+        reloadUser().catch(() => undefined);
       } else {
         await clearSession();
       }
@@ -77,6 +86,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const reloadUser = useCallback(async () => {
+    const saved = await loadSession();
+    if (!saved) {
+      return;
+    }
+    const profile = await getOwnProfile(saved.user.id);
+    if (profile.role !== saved.user.role) {
+      await renewSessionNow();
+      return;
+    }
+    const current = await loadSession();
+    if (current) {
+      await saveSession({ ...current, user: profile });
+      setUser(profile);
+    }
+  }, []);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        reloadUser().catch(() => undefined);
+      }
+    });
+    return () => subscription.remove();
+  }, [reloadUser]);
+
   async function signIn(email: string, password: string) {
     const session = await login(email, password);
     await saveSession(session);
@@ -105,7 +140,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, isRestoring, signIn, signUp, signOut }}>
+    <AuthContext.Provider value={{ user, isRestoring, signIn, signUp, signOut, reloadUser }}>
       {children}
     </AuthContext.Provider>
   );
