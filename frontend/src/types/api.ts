@@ -102,6 +102,10 @@ export type MedicalAppointment = {
 export type Doctor = {
   id: string;
   name: string;
+  specialty: string | null;
+  licenseType: LicenseType | null;
+  licenseNumber: string | null;
+  licenseProvince: string | null;
 };
 
 export type UserSummary = {

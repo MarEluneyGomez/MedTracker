@@ -6,6 +6,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from '
 import AppButton from '../components/AppButton';
 import EmptyState from '../components/EmptyState';
 import Screen from '../components/Screen';
+import { useAuth } from '../context/AuthContext';
 import { useFlashScrollIndicators } from '../hooks/useFlashScrollIndicators';
 import type { DoctorPatientsStackParamList } from '../navigation/types';
 import { ApiError } from '../services/api';
@@ -14,6 +15,7 @@ import { colors } from '../theme/colors';
 import type { UserSummary } from '../types/api';
 
 export default function DoctorPatientsScreen() {
+  const { user } = useAuth();
   const navigation = useNavigation<NativeStackNavigationProp<DoctorPatientsStackParamList>>();
   const [patients, setPatients] = useState<UserSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -23,7 +25,10 @@ export default function DoctorPatientsScreen() {
 
   async function load() {
     try {
-      const confirmed = await getConfirmedPatients(await getAppointments());
+      if (!user) {
+        return;
+      }
+      const confirmed = await getConfirmedPatients(await getAppointments(), user.id);
       setPatients([...confirmed].sort((a, b) => a.name.localeCompare(b.name)));
       setError(null);
     } catch (e) {

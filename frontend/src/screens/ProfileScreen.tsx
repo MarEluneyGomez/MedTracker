@@ -8,11 +8,12 @@ import { useAuth } from '../context/AuthContext';
 import { useDoctorRequestNotice } from '../context/DoctorRequestNoticeContext';
 import { colors } from '../theme/colors';
 import { UserRole } from '../types/api';
+import { describeLicense } from '../utils/doctorRequest';
 
 const ROLE_LABELS: Record<UserRole, string> = {
   PATIENT: 'Paciente',
   CAREGIVER: 'Tutor',
-  DOCTOR: 'Doctor',
+  DOCTOR: 'Médico',
 };
 
 export default function ProfileScreen() {
@@ -24,6 +25,9 @@ export default function ProfileScreen() {
     return null;
   }
 
+  const approvedLicense =
+    user.role === 'DOCTOR' && user.doctorRequest?.status === 'APPROVED' ? user.doctorRequest : null;
+
   return (
     <Screen>
       <View style={styles.container}>
@@ -31,6 +35,12 @@ export default function ProfileScreen() {
         <Text style={styles.title}>{user?.name}</Text>
         <Text style={styles.subtitle}>Rol: {ROLE_LABELS[user.role]}</Text>
         <Text style={styles.subtitle}>Mail: {user?.email}</Text>
+        {approvedLicense ? (
+          <>
+            <Text style={styles.subtitle}>Especialidad: {approvedLicense.specialty}</Text>
+            <Text style={styles.subtitle}>{describeLicense(approvedLicense)}</Text>
+          </>
+        ) : null}
         <View style={styles.actions}>
           {user.role === 'PATIENT' ? (
             <AppButton
@@ -39,7 +49,7 @@ export default function ProfileScreen() {
             />
           ) : null}
           {user.role === 'PATIENT' ? (
-            <AppButton title="Mis cuidadores" onPress={() => navigation.navigate('Caregivers')} />
+            <AppButton title="Mis tutores" onPress={() => navigation.navigate('Caregivers')} />
           ) : null}
           {user.role === 'PATIENT' ? (
             <AppButton

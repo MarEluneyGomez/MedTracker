@@ -160,6 +160,13 @@ export default function DoctorRequestScreen() {
               Completá los datos de tu matrícula. Los vamos a verificar y, si están bien, tu cuenta
               pasa a ser de médico. Mientras tanto seguís usando la app como paciente.
             </Text>
+            <View style={styles.warning}>
+              <Ionicons name="alert-circle-outline" size={24} color={colors.warning} />
+              <Text style={styles.warningText}>
+                Si te aprueban, tu cuenta pasa a ser solo de médico: se cancelan tus citas como
+                paciente y dejás de ver tus tratamientos y tus tomas en la app.
+              </Text>
+            </View>
             {request?.status === 'PENDING' ? (
               <Text style={styles.intro}>
                 Si corregís los datos, tu pedido se vuelve a revisar con los datos nuevos.
@@ -213,6 +220,19 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   error: fieldError,
+  warning: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: colors.warningBackground,
+  },
+  warningText: {
+    flex: 1,
+    fontSize: 16,
+    color: colors.text,
+  },
   cancel: {
     alignSelf: 'center',
     minHeight: 44,

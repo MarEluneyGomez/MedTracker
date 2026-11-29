@@ -125,7 +125,7 @@ export default function PatientsScreen() {
         ListEmptyComponent={
           <EmptyState
             icon="people-outline"
-            message="Todavía no tenés pacientes a cargo. Un paciente te agrega como cuidador desde su cuenta."
+            message="Todavía no tenés pacientes a cargo. Un paciente te agrega como tutor desde su cuenta."
           />
         }
         renderItem={({ item }) => (

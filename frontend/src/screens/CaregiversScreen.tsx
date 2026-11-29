@@ -29,7 +29,7 @@ export default function CaregiversScreen() {
       setCaregivers([...linked].sort((a, b) => a.name.localeCompare(b.name)));
       setError(null);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'No se pudieron cargar tus cuidadores.');
+      setError(e instanceof ApiError ? e.message : 'No se pudieron cargar tus tutores.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -54,8 +54,8 @@ export default function CaregiversScreen() {
 
   function confirmRemove(caregiver: UserSummary) {
     Alert.alert(
-      'Quitar cuidador',
-      `¿Quitar a ${caregiver.name} como cuidador? Va a dejar de ver y gestionar tus tratamientos y tus tomas.`,
+      'Quitar tutor',
+      `¿Quitar a ${caregiver.name} como tutor? Va a dejar de ver y gestionar tus tratamientos y tus tomas.`,
       [
         { text: 'Volver', style: 'cancel' },
         { text: 'Quitar', style: 'destructive', onPress: () => handleRemove(caregiver) },
@@ -111,7 +111,7 @@ export default function CaregiversScreen() {
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           <View style={styles.header}>
-            <Text style={styles.title}>Mis cuidadores</Text>
+            <Text style={styles.title}>Mis tutores</Text>
             <Text style={styles.subtitle}>
               Pueden ver y gestionar tus tratamientos y tus tomas. No ven tus citas ni tu historial
               médico.
@@ -119,7 +119,7 @@ export default function CaregiversScreen() {
           </View>
         }
         ListEmptyComponent={
-          <EmptyState icon="people-outline" message="Todavía no tenés cuidadores." />
+          <EmptyState icon="people-outline" message="Todavía no tenés tutores." />
         }
         renderItem={({ item }) => (
           <View style={styles.card}>
@@ -127,7 +127,7 @@ export default function CaregiversScreen() {
             <Text style={styles.email}>{item.email}</Text>
             <View style={styles.actions}>
               <AppButton
-                title="Quitar cuidador"
+                title="Quitar tutor"
                 variant="danger"
                 loading={busyId === item.id}
                 onPress={() => confirmRemove(item)}

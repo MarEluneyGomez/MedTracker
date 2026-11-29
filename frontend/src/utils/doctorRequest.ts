@@ -1,4 +1,4 @@
-import type { DoctorLicense, LicenseType } from '../types/api';
+import type { Doctor, DoctorLicense, LicenseType } from '../types/api';
 
 export const PROVINCES = [
   'Buenos Aires',
@@ -117,4 +117,16 @@ export function describeLicense({
 }: DoctorLicense): string {
   const description = `Matrícula ${LICENSE_TYPE_LABELS[licenseType].toLowerCase()} ${licenseNumber}`;
   return licenseProvince ? `${description} (${licenseProvince})` : description;
+}
+
+export function licenseOf({
+  specialty,
+  licenseType,
+  licenseNumber,
+  licenseProvince,
+}: Doctor): DoctorLicense | null {
+  if (!specialty || !licenseType || !licenseNumber) {
+    return null;
+  }
+  return { specialty, licenseType, licenseNumber, licenseProvince };
 }

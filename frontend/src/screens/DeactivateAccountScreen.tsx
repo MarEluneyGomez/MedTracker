@@ -12,7 +12,7 @@ import { fieldError } from '../theme/typography';
 
 const CONSEQUENCES = {
   PATIENT:
-    'Vas a perder el acceso a tu cuenta, se van a cancelar tus citas y se van a quitar tus cuidadores. Tampoco vas a poder crear otra cuenta con el mismo email.',
+    'Vas a perder el acceso a tu cuenta, se van a cancelar tus citas y se van a quitar tus tutores. Tampoco vas a poder crear otra cuenta con el mismo email.',
   CAREGIVER:
     'Vas a perder el acceso a tu cuenta y se van a quitar los pacientes a tu cargo. Tampoco vas a poder crear otra cuenta con el mismo email.',
 };

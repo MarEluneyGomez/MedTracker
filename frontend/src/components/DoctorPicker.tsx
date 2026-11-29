@@ -3,10 +3,12 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors } from '../theme/colors';
 import { fieldLabel } from '../theme/typography';
 import type { Doctor } from '../types/api';
+import { describeLicense, licenseOf } from '../utils/doctorRequest';
 import { normalizeForSearch } from '../utils/text';
 import TextField from './TextField';
 
 const MAX_RESULTS = 5;
+const HAS_DIGIT = /\d/;
 
 type DoctorPickerProps = {
   doctors: Doctor[];
@@ -14,6 +16,41 @@ type DoctorPickerProps = {
   onSelect: (doctor: Doctor | null) => void;
   error?: string;
 };
+
+function toComparableLicense(text: string): string {
+  return text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function matchesSearch(doctor: Doctor, query: string): boolean {
+  const search = normalizeForSearch(query);
+  if (normalizeForSearch(doctor.name).includes(search)) {
+    return true;
+  }
+  if (doctor.specialty && normalizeForSearch(doctor.specialty).includes(search)) {
+    return true;
+  }
+  const license = toComparableLicense(query);
+  return (
+    HAS_DIGIT.test(license) &&
+    doctor.licenseNumber !== null &&
+    toComparableLicense(doctor.licenseNumber).includes(license)
+  );
+}
+
+function DoctorDetails({ doctor }: { doctor: Doctor }) {
+  const license = licenseOf(doctor);
+  return (
+    <View style={styles.details}>
+      <Text style={styles.name}>{doctor.name}</Text>
+      {license ? (
+        <>
+          <Text style={styles.specialty}>{license.specialty}</Text>
+          <Text style={styles.license}>{describeLicense(license)}</Text>
+        </>
+      ) : null}
+    </View>
+  );
+}
 
 export default function DoctorPicker({ doctors, selected, onSelect, error }: DoctorPickerProps) {
   const [query, setQuery] = useState('');
@@ -23,7 +60,7 @@ export default function DoctorPicker({ doctors, selected, onSelect, error }: Doc
       <View>
         <Text style={styles.label}>Médico</Text>
         <View style={styles.selected}>
-          <Text style={styles.name}>{selected.name}</Text>
+          <DoctorDetails doctor={selected} />
           <Pressable onPress={() => onSelect(null)} accessibilityRole="button">
             <Text style={styles.change}>Cambiar</Text>
           </Pressable>
@@ -32,11 +69,9 @@ export default function DoctorPicker({ doctors, selected, onSelect, error }: Doc
     );
   }
 
-  const search = normalizeForSearch(query.trim());
+  const search = query.trim();
   const results = search
-    ? doctors
-        .filter((doctor) => normalizeForSearch(doctor.name).includes(search))
-        .slice(0, MAX_RESULTS)
+    ? doctors.filter((doctor) => matchesSearch(doctor, search)).slice(0, MAX_RESULTS)
     : [];
 
   return (
@@ -44,7 +79,7 @@ export default function DoctorPicker({ doctors, selected, onSelect, error }: Doc
       <TextField
         label="Buscar médico"
         icon="search"
-        placeholder="Escribí el nombre del médico"
+        placeholder="Nombre, especialidad o matrícula"
         value={query}
         onChangeText={setQuery}
         autoCapitalize="none"
@@ -57,11 +92,11 @@ export default function DoctorPicker({ doctors, selected, onSelect, error }: Doc
           onPress={() => onSelect(doctor)}
           accessibilityRole="button"
         >
-          <Text style={styles.name}>{doctor.name}</Text>
+          <DoctorDetails doctor={doctor} />
         </Pressable>
       ))}
       {search && results.length === 0 ? (
-        <Text style={styles.hint}>No hay médicos con ese nombre.</Text>
+        <Text style={styles.hint}>No hay médicos que coincidan con la búsqueda.</Text>
       ) : null}
     </View>
   );
@@ -73,6 +108,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
     padding: 14,
     borderWidth: 1,
     borderColor: colors.primary,
@@ -87,10 +123,22 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: colors.surface,
   },
+  details: {
+    flex: 1,
+    gap: 2,
+  },
   name: {
     fontSize: 16,
     fontWeight: '600',
     color: colors.text,
+  },
+  specialty: {
+    fontSize: 15,
+    color: colors.text,
+  },
+  license: {
+    fontSize: 14,
+    color: colors.textSecondary,
   },
   change: {
     fontSize: 15,

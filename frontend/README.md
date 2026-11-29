@@ -43,11 +43,11 @@ El backend no deja registrarse como médico: un paciente pide serlo con su espec
 - **En el registro:** al elegir "Médico" aparece el formulario de matrícula. La app crea la cuenta como paciente, inicia sesión y envía el pedido. Si la cuenta se crea pero el pedido no se puede enviar, la persona entra igual y se le avisa que puede reenviarlo desde Perfil.
 - **Desde Perfil > "Quiero ser médico"** (solo pacientes).
 
-El formulario pide especialidad, tipo de matrícula (nacional o provincial), la provincia si es provincial (de una lista de 24 con buscador, sin tildes ni mayúsculas) y el número dos veces. Valida lo mismo que el backend antes de enviar y muestra un resumen para confirmar los datos.
+El formulario pide especialidad, tipo de matrícula (nacional o provincial), la provincia si es provincial (de una lista de 24 con buscador, sin tildes ni mayúsculas) y el número dos veces. Valida lo mismo que el backend antes de enviar y muestra un resumen para confirmar los datos. Un aviso explica que, si lo aprueban, la cuenta pasa a ser solo de médico: se cancelan sus citas como paciente y deja de ver sus tratamientos y tomas.
 
 La pantalla muestra el estado del pedido, que viene en el perfil propio (`GET /users/{id}`): en revisión (se pueden corregir los datos, y el pedido se vuelve a revisar con los nuevos) o rechazado (se puede corregir y reenviar). Cuando un pedido pasa a rechazado aparece un aviso en la pestaña Perfil y en el botón "Quiero ser médico", que se va al abrir la pantalla; el teléfono recuerda qué rechazo ya se vio.
 
-**Cambio de rol:** la app vuelve a pedir el perfil al abrirse, al volver a primer plano y al entrar a la pantalla. Como el rol viaja en el token, si cambió renueva la sesión para obtener uno nuevo, y la app pasa sola a las pestañas de médico.
+**Cambio de rol:** la app vuelve a pedir el perfil al abrirse, al volver a primer plano y al entrar a la pantalla. Como el rol viaja en el token, si cambió renueva la sesión para obtener uno nuevo, y la app pasa sola a las pestañas de médico. En su Perfil, el médico aprobado ve su especialidad y su matrícula.
 
 ## Tratamientos
 
@@ -107,7 +107,7 @@ El cuidador (tutor) ve en la pestaña **Pacientes** a los pacientes vinculados c
 - **Historial:** para un cuidador `GET /doses` trae las tomas de todos sus pacientes, así que se filtran las del paciente elegido a través de sus tratamientos.
 - **Notificaciones:** se programan solo para el propio paciente; lo que hace un cuidador no programa recordatorios en su celular.
 - **Textos:** en tercera persona para el cuidador ("Tomó 1 de 3", "La tomó").
-- **Quitar un vínculo:** lo puede hacer cualquiera de los dos (`DELETE /caregiver-links/{caregiverId}/{patientId}`), siempre con confirmación. El paciente, desde Perfil > "Mis cuidadores", ve a sus cuidadores (`GET /caregiver-links/patient/{id}`) con lo que pueden y no pueden ver, y puede quitar a cualquiera. El cuidador, desde su lista de pacientes, puede "Dejar de cuidar" a uno.
+- **Quitar un vínculo:** lo puede hacer cualquiera de los dos (`DELETE /caregiver-links/{caregiverId}/{patientId}`), siempre con confirmación. El paciente, desde Perfil > "Mis tutores", ve a sus cuidadores (`GET /caregiver-links/patient/{id}`) con lo que pueden y no pueden ver, y puede quitar a cualquiera. El cuidador, desde su lista de pacientes, puede "Dejar de cuidar" a uno.
 - **Agregar un cuidador** desde la app queda pendiente: el backend pide el id del cuidador, y falta poder hacerlo por email.
 
 ## Citas
@@ -119,9 +119,9 @@ Cubre parte de CU-09 del lado del paciente. La pestaña Citas lista las citas pr
 
 **Aviso de citas por confirmar:** la pestaña Citas del paciente muestra cuántas citas agendadas por el médico esperan su confirmación y todavía no pasaron. La cuenta se actualiza al abrir la app, al volver a primer plano y cada vez que la pantalla de Citas carga, confirma o cancela, así baja en el momento.
 
-El médico ve la misma pestaña con sus citas: el nombre del paciente aparece recién cuando el paciente confirma (antes, el backend no lo informa y se muestra "Paciente sin confirmar"), las pendientes dicen "Esperando que el paciente confirme" y solo puede cancelarlas, porque confirmar es del paciente.
+El médico ve la misma pestaña con sus citas, solo las que tiene como médico (las que sacó como paciente antes de que lo aprobaran no aparecen): el nombre del paciente aparece recién cuando el paciente confirma (antes, el backend no lo informa y se muestra "Paciente sin confirmar"), las pendientes dicen "Esperando que el paciente confirme" y solo puede cancelarlas, porque confirmar es del paciente.
 
-**Nueva cita** (solo el paciente): busca al médico por nombre (sin tildes ni mayúsculas, hasta 5 resultados y nada con el buscador vacío) y lo elige por su id, así dos médicos con el mismo nombre no se confunden; elige la fecha (de hoy en adelante) y la hora entre turnos de 30 minutos de 08:00 a 17:30 (si es hoy, solo los que no pasaron), y escribe el motivo (hasta 255 caracteres). Avisa que agendar le da al médico acceso al historial médico. La cita nace confirmada (`POST /medical-appointments/register`). Si el médico ya tiene otra cita a menos de 30 minutos, el backend responde 409 y se muestra su mensaje. El backend no informa los turnos libres, así que la app no puede ocultar los ocupados.
+**Nueva cita** (solo el paciente): busca al médico por nombre, especialidad o número de matrícula (sin tildes ni mayúsculas; la matrícula, sin importar guiones ni espacios y solo si se escribió algún número; hasta 5 resultados y nada con el buscador vacío), ve la especialidad y la matrícula de cada uno si están aprobadas, y lo elige por su id, así dos médicos con el mismo nombre no se confunden; elige la fecha (de hoy en adelante) y la hora entre turnos de 30 minutos de 08:00 a 17:30 (si es hoy, solo los que no pasaron), y escribe el motivo (hasta 255 caracteres). Avisa que agendar le da al médico acceso al historial médico. La cita nace confirmada (`POST /medical-appointments/register`). Si el médico ya tiene otra cita a menos de 30 minutos, el backend responde 409 y se muestra su mensaje. El backend no informa los turnos libres, así que la app no puede ocultar los ocupados.
 
 ## Historial médico
 
@@ -181,7 +181,7 @@ frontend/
 │   │   ├── DoseCard # Una toma del día con su estado y acciones
 │   │   ├── DoseStatusLabel # Estado de una toma con ícono y texto (Hoy e Historial)
 │   │   ├── AppointmentCard # Una cita con el médico o el paciente, su estado y acciones
-│   │   ├── DoctorPicker # Buscador de médicos para agendar una cita
+│   │   ├── DoctorPicker # Buscador de médicos para agendar una cita, con su especialidad y matrícula
 │   │   ├── DoctorRequestFields, ProvincePicker # Formulario de matrícula y desplegable de provincias con buscador
 │   │   └── OfflineBanner # Aviso de que se muestran datos guardados (dentro de Screen)
 │   ├── navigation/         # RootNavigator, pestañas de cada rol, TreatmentsStack, AppointmentsStack, ProfileStack, DoctorPatientsStack, CaregiverStack y las pestañas del paciente elegido (CaregiverPatientTabs), headerOptions y lista de pantallas (types.ts)

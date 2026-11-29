@@ -26,9 +26,12 @@ export function cancelAppointment(id: string): Promise<MedicalAppointment> {
 
 export async function getConfirmedPatients(
   appointments: MedicalAppointment[],
+  doctorId: string,
 ): Promise<UserSummary[]> {
   const ids = new Set(
-    appointments.filter((item) => item.status === 'CONFIRMED').map((item) => item.patientId),
+    appointments
+      .filter((item) => item.doctorId === doctorId && item.status === 'CONFIRMED')
+      .map((item) => item.patientId),
   );
   const results = await Promise.allSettled([...ids].map(getUserSummary));
   return results.filter((result) => result.status === 'fulfilled').map((result) => result.value);

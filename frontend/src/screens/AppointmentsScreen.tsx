@@ -39,8 +39,14 @@ export default function AppointmentsScreen() {
 
   async function load() {
     try {
-      const userAppointments = await getAppointments();
-      setNames(isDoctor ? await loadPatientNames(userAppointments) : await loadDoctorNames());
+      const allAppointments = await getAppointments();
+      const doctorId = isDoctor && user ? user.id : null;
+      const userAppointments = doctorId
+        ? allAppointments.filter((item) => item.doctorId === doctorId)
+        : allAppointments;
+      setNames(
+        doctorId ? await loadPatientNames(userAppointments, doctorId) : await loadDoctorNames(),
+      );
       setAppointments(userAppointments);
       setError(null);
     } catch (e) {
@@ -184,8 +190,9 @@ async function loadDoctorNames(): Promise<Record<string, string>> {
 
 async function loadPatientNames(
   appointments: MedicalAppointment[],
+  doctorId: string,
 ): Promise<Record<string, string>> {
-  const patients = await getConfirmedPatients(appointments);
+  const patients = await getConfirmedPatients(appointments, doctorId);
   return Object.fromEntries(patients.map((patient) => [patient.id, patient.name]));
 }
 
