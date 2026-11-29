@@ -60,6 +60,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setSessionRenewer(null);
   }, []);
 
+  const role = user?.role;
+  useEffect(() => {
+    if (role && role !== 'PATIENT') {
+      cancelDoseNotifications();
+    }
+  }, [role]);
+
   function startSession(session: Session) {
     setAuthToken(session.token);
     setUser(session.user);
