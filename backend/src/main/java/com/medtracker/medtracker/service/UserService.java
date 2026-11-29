@@ -1,5 +1,6 @@
 package com.medtracker.medtracker.service;
 
+import com.medtracker.medtracker.dto.DoctorApplicationRequestDTO;
 import com.medtracker.medtracker.model.User;
 import com.medtracker.medtracker.repository.UserRepository;
 import com.medtracker.medtracker.security.AuthenticatedUser;
@@ -19,6 +20,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Service
@@ -35,6 +37,16 @@ public class UserService {
     // un operador (ver "Alta de médicos" en el README), si no cualquiera
     // podría auto-asignarse médico y la RN-09 no tendría sentido.
     private static final Set<User.Role> SELF_REGISTRATION_ROLES = Set.of(User.Role.PATIENT, User.Role.CAREGIVER);
+
+    private static final int MAX_SPECIALTY_LENGTH = 100;
+
+    // Número de matrícula tal como llega (recortado, antes de pasar a mayúsculas):
+    // hasta 20 caracteres, letras A-Z y dígitos con guiones sueltos entre ellos,
+    // y al menos un dígito del 1 al 9 (si no, la forma canónica que compara el
+    // índice quedaría vacía). El formato real está sin verificar: si resulta
+    // otro, se cambia acá.
+    private static final Pattern LICENSE_NUMBER =
+            Pattern.compile("(?=.{1,20}$)(?=.*[1-9])[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*");
 
     // Hash BCrypt de relleno, calculado la primera vez que se necesita
     private volatile String dummyHash;
@@ -153,6 +165,95 @@ public class UserService {
             throw notFound.get();
         }
         userRepository.clearFcmTokenFromOthers(userId, normalized, now);
+    }
+
+    // Pedido de un paciente para ser médico. El id sale del JWT; la vigencia y el
+    // rol se leen de la base. Reenviarlo pisa los datos y lo vuelve a PENDING; el
+    // rol lo cambia un operador al aprobarlo. Un body inválido no cuenta en el
+    // limitador; cada envío aceptado, sí. Se guarda con un UPDATE condicional: una
+    // baja o un cambio de rol concurrente no quedan pisados. No se loguea nada de
+    // lo enviado. Sin @Transactional: el UPDATE confirma antes de contar el envío.
+    public void requestDoctor(AuthenticatedUser principal, DoctorApplicationRequestDTO request) {
+        UUID userId = principal.id();
+        requireActivePatient(userId);
+        String limiterKey = "doctor-request-user:" + userId;
+        loginAttemptService.ensureNotLocked(limiterKey);
+
+        String specialty = normalizeSpecialty(request.getSpecialty());
+        User.LicenseType licenseType = request.getLicenseType();
+        if (licenseType == null) {
+            throw invalidField("licenseType");
+        }
+        String licenseNumber = normalizeLicenseNumber(request.getLicenseNumber());
+        String licenseProvince = normalizeLicenseProvince(licenseType, request.getLicenseProvince());
+
+        int updated = userRepository.updateDoctorRequestIfPatient(userId, specialty, licenseType, licenseNumber,
+                licenseProvince, User.DoctorRequestStatus.PENDING, LocalDateTime.now(clock), User.Role.PATIENT);
+        if (updated == 0) {
+            // Responde 401 o 403 según lo que haya cambiado en el medio
+            requireActivePatient(userId);
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "No se pudo guardar el pedido. Probá de nuevo");
+        }
+        loginAttemptService.recordFailure(limiterKey);
+    }
+
+    private void requireActivePatient(UUID userId) {
+        User user = userRepository.findById(userId)
+                .filter(found -> found.getDeletedAt() == null)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                        RefreshTokenService.INVALID_SESSION));
+        if (user.getRole() != User.Role.PATIENT) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo un paciente puede pedir ser médico");
+        }
+    }
+
+    private static String normalizeSpecialty(String specialty) {
+        String normalized = specialty == null ? "" : specialty.trim();
+        if (normalized.isEmpty() || normalized.length() > MAX_SPECIALTY_LENGTH
+                || normalized.codePoints().anyMatch(UserService::isForbiddenInSpecialty)
+                || normalized.codePoints().noneMatch(Character::isLetter)) {
+            throw invalidField("specialty");
+        }
+        return normalized;
+    }
+
+    // Controles, caracteres de formato (ancho cero, bidi), separadores de línea y
+    // párrafo, y cualquier espacio que no sea el común
+    private static boolean isForbiddenInSpecialty(int codePoint) {
+        int type = Character.getType(codePoint);
+        return Character.isISOControl(codePoint)
+                || type == Character.FORMAT
+                || type == Character.LINE_SEPARATOR
+                || type == Character.PARAGRAPH_SEPARATOR
+                || (type == Character.SPACE_SEPARATOR && codePoint != ' ');
+    }
+
+    // Se valida antes de pasar a mayúsculas: si no, letras como "ß" o "ı" se
+    // convertirían en letras A-Z y se aceptarían
+    private static String normalizeLicenseNumber(String licenseNumber) {
+        String trimmed = licenseNumber == null ? "" : licenseNumber.trim();
+        if (!LICENSE_NUMBER.matcher(trimmed).matches()) {
+            throw invalidField("licenseNumber");
+        }
+        return trimmed.toUpperCase(Locale.ROOT);
+    }
+
+    // Nacional: sin provincia (se guarda null). Provincial: obligatoria y de la lista.
+    private static String normalizeLicenseProvince(User.LicenseType licenseType, String province) {
+        String normalized = province == null ? "" : province.trim();
+        if (licenseType == User.LicenseType.NATIONAL) {
+            if (!normalized.isEmpty()) {
+                throw invalidField("licenseProvince");
+            }
+            return null;
+        }
+        return ArgentineProvinces.canonicalName(normalized)
+                .orElseThrow(() -> invalidField("licenseProvince"));
+    }
+
+    private static ResponseStatusException invalidField(String field) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "Campos inválidos: " + field);
     }
 
     // Médicos vigentes, para elegir con quién agendar una cita (CU-09)

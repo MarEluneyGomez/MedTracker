@@ -1,5 +1,6 @@
 package com.medtracker.medtracker.service;
 
+import com.medtracker.medtracker.dto.DoctorApplicationRequestDTO;
 import com.medtracker.medtracker.model.User;
 import com.medtracker.medtracker.repository.UserRepository;
 import com.medtracker.medtracker.security.AuthenticatedUser;
@@ -27,10 +28,13 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -528,5 +532,323 @@ class UserServiceTest {
         assertThat(userService.findRelated(principal, null)).hasSize(2);
         assertThat(userService.findRelated(principal, User.Role.CAREGIVER)).containsExactly(caregiver);
         verify(userRepository, never()).findByDeletedAtIsNull();
+    }
+
+    // ---------------------------------------------------------------- pedido de médico
+
+    private static final String NOT_A_PATIENT = "Solo un paciente puede pedir ser médico";
+
+    private String limiterKey() {
+        return "doctor-request-user:" + principal.id();
+    }
+
+    private User stored(User.Role role) {
+        return User.builder().id(principal.id()).role(role).build();
+    }
+
+    private User deletedPatient() {
+        User user = stored(User.Role.PATIENT);
+        user.setDeletedAt(LocalDateTime.of(2026, 1, 1, 0, 0));
+        return user;
+    }
+
+    private void givenAnActivePatient() {
+        when(userRepository.findById(principal.id())).thenReturn(Optional.of(stored(User.Role.PATIENT)));
+    }
+
+    private void givenTheUpdateAffects(int rows) {
+        when(userRepository.updateDoctorRequestIfPatient(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(rows);
+    }
+
+    private static DoctorApplicationRequestDTO national(String specialty, String number) {
+        return new DoctorApplicationRequestDTO(specialty, User.LicenseType.NATIONAL, number, null);
+    }
+
+    private static DoctorApplicationRequestDTO provincial(String province) {
+        return new DoctorApplicationRequestDTO("Cardiología", User.LicenseType.PROVINCIAL, "MP-1234", province);
+    }
+
+    private void verifyUpdate(String specialty, User.LicenseType type, String number, String province) {
+        verify(userRepository).updateDoctorRequestIfPatient(principal.id(), specialty, type, number, province,
+                User.DoctorRequestStatus.PENDING, NOW, User.Role.PATIENT);
+    }
+
+    private void verifyNoUpdate() {
+        verify(userRepository, never())
+                .updateDoctorRequestIfPatient(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    private void assertError(Throwable e, HttpStatus status, String reason) {
+        assertThat(e).isInstanceOfSatisfying(ResponseStatusException.class, ex -> {
+            assertThat(ex.getStatusCode()).isEqualTo(status);
+            assertThat(ex.getReason()).isEqualTo(reason);
+        });
+    }
+
+    private void assertInvalidField(DoctorApplicationRequestDTO request, String field) {
+        assertThatThrownBy(() -> userService.requestDoctor(principal, request))
+                .satisfies(e -> assertError(e, HttpStatus.BAD_REQUEST, "Campos inválidos: " + field));
+    }
+
+    private void assertNothingSavedNorCounted() {
+        verifyNoUpdate();
+        verify(loginAttemptService, never()).recordFailure(anyString());
+    }
+
+    @Test
+    void requestDoctorNormalizesANationalLicenseSavesItAsPendingAndThenCountsTheSubmission() {
+        givenAnActivePatient();
+        givenTheUpdateAffects(1);
+
+        assertThatCode(() -> userService.requestDoctor(principal, national("  Cardiología  ", "  mn-12ab  ")))
+                .doesNotThrowAnyException();
+
+        InOrder order = inOrder(loginAttemptService, userRepository);
+        order.verify(loginAttemptService).ensureNotLocked(limiterKey());
+        order.verify(userRepository).updateDoctorRequestIfPatient(principal.id(), "Cardiología",
+                User.LicenseType.NATIONAL, "MN-12AB", null, User.DoctorRequestStatus.PENDING, NOW,
+                User.Role.PATIENT);
+        order.verify(loginAttemptService).recordFailure(limiterKey());
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void requestDoctorSavesTheCanonicalNameOfTheProvince() {
+        givenAnActivePatient();
+        givenTheUpdateAffects(1);
+
+        userService.requestDoctor(principal, provincial("cordoba"));
+        userService.requestDoctor(principal, provincial(" CÓRDOBA "));
+
+        verify(userRepository, times(2)).updateDoctorRequestIfPatient(principal.id(), "Cardiología",
+                User.LicenseType.PROVINCIAL, "MP-1234", "Córdoba", User.DoctorRequestStatus.PENDING, NOW,
+                User.Role.PATIENT);
+    }
+
+    @Test
+    void requestDoctorRejectsAnUnknownEmptyOrMissingProvinceForAProvincialLicense() {
+        givenAnActivePatient();
+
+        for (String province : new String[] {"Montevideo", "", "   ", null}) {
+            assertInvalidField(provincial(province), "licenseProvince");
+        }
+        assertNothingSavedNorCounted();
+    }
+
+    @Test
+    void requestDoctorRejectsAProvinceOnANationalLicense() {
+        givenAnActivePatient();
+
+        assertInvalidField(new DoctorApplicationRequestDTO("Cardiología", User.LicenseType.NATIONAL, "MN-1",
+                "Córdoba"), "licenseProvince");
+        assertNothingSavedNorCounted();
+    }
+
+    @Test
+    void requestDoctorTreatsABlankProvinceOnANationalLicenseAsNone() {
+        givenAnActivePatient();
+        givenTheUpdateAffects(1);
+
+        userService.requestDoctor(principal,
+                new DoctorApplicationRequestDTO("Cardiología", User.LicenseType.NATIONAL, "MN-1", "   "));
+
+        verifyUpdate("Cardiología", User.LicenseType.NATIONAL, "MN-1", null);
+    }
+
+    @Test
+    void requestDoctorRejectsAnInvalidLicenseNumber() {
+        givenAnActivePatient();
+
+        for (String number : new String[] {"12 34", "AB/1", "", "   ", "  " + "A".repeat(21) + "  ", null}) {
+            assertInvalidField(national("Cardiología", number), "licenseNumber");
+        }
+        assertNothingSavedNorCounted();
+    }
+
+    @Test
+    void requestDoctorRejectsAnInvalidSpecialty() {
+        givenAnActivePatient();
+
+        for (String specialty : new String[] {"", "   ", "Cardio\u0007logía", "Cardio\nlogía", "e".repeat(101), null}) {
+            assertInvalidField(national(specialty, "MN-1"), "specialty");
+        }
+        assertNothingSavedNorCounted();
+    }
+
+    @Test
+    void requestDoctorRejectsALicenseNumberWithBadHyphensNonAsciiLettersOrNoSignificantDigit() {
+        givenAnActivePatient();
+
+        for (String number : new String[] {"mnß1", "mnı1", "12--3", "-12", "12-", "ABC", "000", "0-0"}) {
+            assertInvalidField(national("Cardiología", number), "licenseNumber");
+        }
+        assertNothingSavedNorCounted();
+    }
+
+    @Test
+    void requestDoctorSavesAHyphenatedLicenseNumberInUpperCaseKeepingZerosAndHyphens() {
+        givenAnActivePatient();
+        givenTheUpdateAffects(1);
+
+        userService.requestDoctor(principal, national("Cardiología", "012-345"));
+        userService.requestDoctor(principal, national("Cardiología", " mn-012-345 "));
+
+        verifyUpdate("Cardiología", User.LicenseType.NATIONAL, "012-345", null);
+        verifyUpdate("Cardiología", User.LicenseType.NATIONAL, "MN-012-345", null);
+    }
+
+    // Ancho cero, bidi, espacio duro, espacio ancho, separadores de línea y de párrafo, y sin letras
+    @Test
+    void requestDoctorRejectsASpecialtyWithHiddenCharactersOddSpacesOrNoLetters() {
+        givenAnActivePatient();
+
+        for (String specialty : new String[] {"​", "Cardio‮logía", "Cardio logía",
+                "Cardio logía", "Cardio" + (char) 0x2028 + "logía", "Cardio" + (char) 0x2029 + "logía",
+                "123 - 456"}) {
+            assertInvalidField(national(specialty, "MN-1"), "specialty");
+        }
+        assertNothingSavedNorCounted();
+    }
+
+    // Con el limitador real: los envíos inválidos no cuentan y el sexto válido no se guarda
+    @Test
+    void requestDoctorWithTheRealLimiterBlocksTheSixthAcceptedSubmissionAndIgnoresInvalidOnes() {
+        UserService limited = new UserService(userRepository, passwordEncoder, new LoginAttemptService(clock),
+                accessPolicy, clock);
+        givenAnActivePatient();
+        givenTheUpdateAffects(1);
+
+        for (int i = 0; i < 6; i++) {
+            assertThatThrownBy(() -> limited.requestDoctor(principal, national("Cardiología", "ABC")))
+                    .satisfies(e -> assertError(e, HttpStatus.BAD_REQUEST, "Campos inválidos: licenseNumber"));
+        }
+        for (int i = 0; i < 5; i++) {
+            assertThatCode(() -> limited.requestDoctor(principal, national("Cardiología", "MN-1")))
+                    .doesNotThrowAnyException();
+        }
+
+        assertThatThrownBy(() -> limited.requestDoctor(principal, national("Cardiología", "MN-1")))
+                .satisfies(e -> assertError(e, HttpStatus.TOO_MANY_REQUESTS,
+                        "Demasiados intentos fallidos. Probá de nuevo más tarde"));
+        verify(userRepository, times(5)).updateDoctorRequestIfPatient(principal.id(), "Cardiología",
+                User.LicenseType.NATIONAL, "MN-1", null, User.DoctorRequestStatus.PENDING, NOW,
+                User.Role.PATIENT);
+    }
+
+    // Por el service sí; por HTTP el DTO mide antes de recortar y rechaza estos valores
+    @Test
+    void requestDoctorCalledDirectlyMeasuresTheLimitsAfterTrimmingUnlikeTheHttpDto() {
+        givenAnActivePatient();
+        givenTheUpdateAffects(1);
+
+        userService.requestDoctor(principal,
+                national("  " + "e".repeat(100) + "  ", "  " + "1".repeat(20) + "  "));
+
+        verifyUpdate("e".repeat(100), User.LicenseType.NATIONAL, "1".repeat(20), null);
+    }
+
+    @Test
+    void requestDoctorRejectsAMissingLicenseType() {
+        givenAnActivePatient();
+
+        assertInvalidField(new DoctorApplicationRequestDTO("Cardiología", null, "MN-1", null), "licenseType");
+        assertNothingSavedNorCounted();
+    }
+
+    @Test
+    void requestDoctorReportsOnlyTheFirstInvalidField() {
+        givenAnActivePatient();
+
+        assertInvalidField(new DoctorApplicationRequestDTO(" ", null, "1 2", "Montevideo"), "specialty");
+        assertInvalidField(new DoctorApplicationRequestDTO("Cardiología", null, "1 2", "Montevideo"),
+                "licenseType");
+        assertInvalidField(new DoctorApplicationRequestDTO("Cardiología", User.LicenseType.PROVINCIAL, "1 2",
+                "Montevideo"), "licenseNumber");
+        assertInvalidField(new DoctorApplicationRequestDTO("Cardiología", User.LicenseType.PROVINCIAL, "MP-1",
+                "Montevideo"), "licenseProvince");
+        assertNothingSavedNorCounted();
+    }
+
+    @Test
+    void requestDoctorOfAnUnknownOrDeletedUserIs401BeforeTheLimiter() {
+        when(userRepository.findById(principal.id()))
+                .thenReturn(Optional.empty(), Optional.of(deletedPatient()));
+
+        for (int i = 0; i < 2; i++) {
+            assertThatThrownBy(() -> userService.requestDoctor(principal, national("Cardiología", "MN-1")))
+                    .satisfies(e -> assertError(e, HttpStatus.UNAUTHORIZED, RefreshTokenService.INVALID_SESSION));
+        }
+        verifyNoInteractions(loginAttemptService);
+        verifyNoUpdate();
+    }
+
+    // El token dice PATIENT, pero manda el rol de la base
+    @Test
+    void requestDoctorOfACaregiverOrADoctorIs403BeforeTheLimiter() {
+        when(userRepository.findById(principal.id())).thenReturn(Optional.of(stored(User.Role.CAREGIVER)),
+                Optional.of(stored(User.Role.DOCTOR)));
+
+        for (int i = 0; i < 2; i++) {
+            assertThatThrownBy(() -> userService.requestDoctor(principal, national("Cardiología", "MN-1")))
+                    .satisfies(e -> assertError(e, HttpStatus.FORBIDDEN, NOT_A_PATIENT));
+        }
+        verifyNoInteractions(loginAttemptService);
+        verifyNoUpdate();
+    }
+
+    @Test
+    void requestDoctorPropagatesTheLockoutWithoutSavingOrCounting() {
+        givenAnActivePatient();
+        doThrow(new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS))
+                .when(loginAttemptService).ensureNotLocked(limiterKey());
+
+        assertThatThrownBy(() -> userService.requestDoctor(principal, national("Cardiología", "MN-1")))
+                .satisfies(e -> assertStatus(e, HttpStatus.TOO_MANY_REQUESTS));
+        assertNothingSavedNorCounted();
+    }
+
+    // Con 0 filas se relee el usuario: lo que haya cambiado en el medio decide la respuesta
+    private void assertZeroRowsAnswers(User reread, HttpStatus status, String reason) {
+        when(userRepository.findById(principal.id()))
+                .thenReturn(Optional.of(stored(User.Role.PATIENT)), Optional.of(reread));
+        givenTheUpdateAffects(0);
+
+        assertThatThrownBy(() -> userService.requestDoctor(principal, national("Cardiología", "MN-1")))
+                .satisfies(e -> assertError(e, status, reason));
+
+        verifyUpdate("Cardiología", User.LicenseType.NATIONAL, "MN-1", null);
+        verify(userRepository, times(2)).findById(principal.id());
+        verify(loginAttemptService, never()).recordFailure(anyString());
+    }
+
+    @Test
+    void requestDoctorWithZeroRowsBecauseOfAConcurrentDeactivationIs401() {
+        assertZeroRowsAnswers(deletedPatient(), HttpStatus.UNAUTHORIZED, RefreshTokenService.INVALID_SESSION);
+    }
+
+    @Test
+    void requestDoctorWithZeroRowsBecauseTheUserIsNowADoctorIs403() {
+        assertZeroRowsAnswers(stored(User.Role.DOCTOR), HttpStatus.FORBIDDEN, NOT_A_PATIENT);
+    }
+
+    @Test
+    void requestDoctorWithZeroRowsAndStillAnActivePatientIs409() {
+        assertZeroRowsAnswers(stored(User.Role.PATIENT), HttpStatus.CONFLICT,
+                "No se pudo guardar el pedido. Probá de nuevo");
+    }
+
+    // El pisado de los datos lo hace la base: acá se comprueba cada llamada
+    @Test
+    void requestDoctorCanBeResentAndEverySubmissionIsSavedAndCounted() {
+        givenAnActivePatient();
+        givenTheUpdateAffects(1);
+
+        userService.requestDoctor(principal, national("Cardiología", "MN-1"));
+        userService.requestDoctor(principal, provincial("Salta"));
+
+        verifyUpdate("Cardiología", User.LicenseType.NATIONAL, "MN-1", null);
+        verifyUpdate("Cardiología", User.LicenseType.PROVINCIAL, "MP-1234", "Salta");
+        verify(loginAttemptService, times(2)).recordFailure(limiterKey());
     }
 }

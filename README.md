@@ -124,6 +124,7 @@ MedTracker/
 ├── database/
 │   ├── schema.sql              # DDL de tipos y tablas
 │   ├── queries.sql             # DML de ejemplo
+│   ├── operator-queries.sql    # SQL de operadores (alta de médicos)
 │   ├── migration-*.sql         # Cambios de esquema sobre una base ya creada
 │   ├── rollback-*.sql          # Reversión de cada migración
 │   ├── er-diagram.svg          # Diagrama de entidad-relación (exportado)
@@ -142,9 +143,9 @@ MedTracker/
 
 ### Módulos del backend
 
-Cada módulo tiene su capa completa: `model` (entidad JPA) → `repository` (JPA repository) → `service` → `controller` (REST) → `dto`. Los errores de negocio se responden con 400 (datos inválidos o rol incorrecto), 404 (recurso inexistente) o 409 (duplicados o estados que no admiten el cambio).
+Cada módulo tiene su capa completa: `model` (entidad JPA) → `repository` (JPA repository) → `service` → `controller` (REST) → `dto`. Los errores de negocio se responden con 400 (datos inválidos o rol incorrecto), 403 (el rol o el usuario no tiene permiso), 404 (recurso inexistente) o 409 (duplicados o estados que no admiten el cambio).
 
-> **Autenticación y autorización:** `POST /auth/login` valida las credenciales (CU-02) y emite un JWT (HS256, 24 h por defecto, configurable con `JWT_EXPIRATION_MINUTES`; el secreto sale de `JWT_SECRET`). Todos los endpoints exigen `Authorization: Bearer <token>`, salvo `POST /auth/login` y `POST /users/register`; sin token, con uno inválido o con uno de un usuario dado de baja o inexistente responde 401. Además, cada recurso se autoriza por dueño con el usuario del token, nunca con un id que mande el cliente (ver [Autorización por dueño](#autorización-por-dueño-rn-01-rn-09)). Para frenar fuerza bruta, tras 5 intentos fallidos el login se bloquea 15 minutos (por email y por IP) y responde 429. La sesión es renovable con un refresh token (48 h por defecto, `JWT_REFRESH_EXPIRATION_MINUTES`): `POST /auth/refresh` y `POST /auth/logout` son públicos y se identifican con ese token (ver [Cambios de esquema, punto 7](#cambios-de-esquema-sobre-una-base-ya-creada)). El access token sigue en 24 h por defecto para no romper al frontend que todavía no refresca; cuando lo implemente, se recomienda bajarlo con `JWT_EXPIRATION_MINUTES=60`, sin cambios de código.
+> **Autenticación y autorización:** `POST /auth/login` valida las credenciales (CU-02) y emite un JWT (HS256, 24 h por defecto, configurable con `JWT_EXPIRATION_MINUTES`; el secreto sale de `JWT_SECRET`). Todos los endpoints exigen `Authorization: Bearer <token>`, salvo `POST /auth/login` y `POST /users/register`; sin token, con uno inválido o con uno de un usuario dado de baja o inexistente responde 401. Además, cada recurso se autoriza por dueño con el usuario del token, nunca con un id que mande el cliente (ver [Autorización por dueño](#autorización-por-dueño-rn-01-rn-09)). Para frenar fuerza bruta, tras 5 intentos fallidos el login se bloquea 15 minutos (por email y por IP) y responde 429. La sesión es renovable con un refresh token (48 h por defecto, `JWT_REFRESH_EXPIRATION_MINUTES`): `POST /auth/refresh` y `POST /auth/logout` son públicos y se identifican con ese token (ver [Cambios de esquema, punto 7](#cambios-de-esquema-sobre-una-base-ya-creada)). El access token sigue en 24 h por defecto. El frontend ya renueva la sesión cuando recibe un 401, así que se puede bajar con `JWT_EXPIRATION_MINUTES=60`, sin cambios de código.
 
 | Módulo | Descripción | Endpoint REST |
 |---|---|---|
@@ -166,10 +167,11 @@ Cada módulo tiene su capa completa: `model` (entidad JPA) → `repository` (JPA
 | `POST /auth/login` | Body `{email, password}`. 200 con el JWT (`accessToken`, `tokenType`, `expiresIn`), el usuario y el refresh token (`refreshToken`, `refreshExpiresIn` en segundos), 401 si las credenciales son inválidas (mismo mensaje para email inexistente), 429 si está bloqueado por intentos fallidos. |
 | `POST /auth/refresh` | Público. Body `{refreshToken}`. 200 con la misma forma que el login: un access token nuevo y un refresh token nuevo (el recibido queda revocado: cada uso lo rota y le da otra ventana de 48 h). El usuario y su rol se leen de la base. 401 genérico ("Sesión inválida o vencida. Iniciá sesión de nuevo") si el token es desconocido, vencido, ya usado o el usuario fue dado de baja; reusar un token ya rotado revoca además todas las sesiones del usuario. 400 si falta el campo; 429 tras 5 intentos inválidos desde una IP (15 min). |
 | `POST /auth/logout` | Público. Body `{refreshToken}`. Revoca ese refresh token. 204 siempre, también si el token no existe o ya estaba revocado. Si el token estaba vigente (ni revocado ni vencido) y este logout lo revocó, el usuario queda con `fcmToken` en `null`; con un token desconocido, ya revocado o vencido no se toca. |
-| `GET /users?role=DOCTOR` | Lista los médicos vigentes con `id` y `name` solamente, para elegir uno al agendar una cita. Cualquier otro `role`, o sin `role`, devuelve solo al propio usuario y a sus vinculados (`id`, `name`, `email` y `role`; sin `fcmToken`). |
-| `GET /users/{id}` | El propio perfil completo; un vinculado (cuidador-paciente) o la contraparte de una cita, en versión reducida (`id`, `name`, `email` y `role`; sin `fcmToken`). La regla de la cita depende de la dirección: un paciente ve al médico de una cita vigente y no cancelada (`PENDING` o `CONFIRMED`); un médico ve al paciente solo con una cita vigente y `CONFIRMED` (con una cita solo `PENDING` recibe 404). Cualquier otro usuario: 404. Solo el listado de médicos (`GET /users?role=DOCTOR`) va sin `email`. |
-| `POST /users/register` | Solo roles `PATIENT` o `CAREGIVER`; sin `role` queda `PATIENT`. `DOCTOR` responde 400 (ver [Alta de médicos](#alta-de-médicos)). La contraseña se manda en `passwordHash` (también se acepta `password`) y tiene una política mínima: ver [Validación de entradas](#validación-de-entradas). Si se manda `fcmToken`, se guarda sin espacios en los extremos (vacío o solo espacios queda sin token) y se le quita a cualquier otro usuario que lo tuviera. |
+| `GET /users?role=DOCTOR` | Lista los médicos vigentes, para elegir uno al agendar una cita: `id`, `name`, `specialty`, `licenseType`, `licenseNumber` y `licenseProvince`. Los cuatro últimos tienen valor solo si el pedido del médico está `APPROVED`; si no, van en `null`. Cualquier otro `role`, o sin `role`, devuelve solo al propio usuario y a sus vinculados (`id`, `name`, `email`, `role` y esos cuatro campos, con valor solo para un `DOCTOR` con pedido `APPROVED`; sin `fcmToken`). |
+| `GET /users/{id}` | El propio perfil completo, con `doctorRequest` (el pedido para ser médico, o `null` si nunca lo hizo); un vinculado (cuidador-paciente) o la contraparte de una cita, en versión reducida (`id`, `name`, `email`, `role`, `specialty`, `licenseType`, `licenseNumber` y `licenseProvince`, estos cuatro con valor solo para un `DOCTOR` con pedido `APPROVED`; sin `fcmToken` ni `doctorRequest`). La regla de la cita depende de la dirección: un paciente ve al médico de una cita vigente y no cancelada (`PENDING` o `CONFIRMED`); un médico ve al paciente solo con una cita vigente y `CONFIRMED` (con una cita solo `PENDING` recibe 404). Cualquier otro usuario: 404. Solo el listado de médicos (`GET /users?role=DOCTOR`) va sin `email`. |
+| `POST /users/register` | Solo roles `PATIENT` o `CAREGIVER`; sin `role` queda `PATIENT`. `DOCTOR` responde 400: para ser médico hay que registrarse como `PATIENT` y pedirlo con `PUT /users/me/doctor-request` (ver [Alta de médicos](#alta-de-médicos)). La contraseña se manda en `passwordHash` (también se acepta `password`) y tiene una política mínima: ver [Validación de entradas](#validación-de-entradas). Si se manda `fcmToken`, se guarda sin espacios en los extremos (vacío o solo espacios queda sin token) y se le quita a cualquier otro usuario que lo tuviera. |
 | `PUT /users/me/fcm-token` | Body `{fcmToken}`. Guarda el token de notificaciones push del usuario del token y reemplaza el anterior (el token de FCM rota). 204 sin body. 400 si falta, está vacío, tiene solo espacios o solo caracteres de control, o supera los 255 caracteres (el límite se mide sobre el valor enviado, antes de quitar los espacios; se guarda sin espacios ni caracteres de control en los extremos); 401 sin token; 404 si el usuario no existe o fue dado de baja entre la autenticación y el guardado (caso raro: normalmente el filtro JWT ya responde 401). Si el token es igual al que ya tiene, no se vuelve a guardar (y una baja simultánea no se detecta: ver [Baja de la propia cuenta](#baja-de-la-propia-cuenta)). Al guardarlo (o confirmarlo) se le quita a cualquier otro usuario que tuviera el mismo token (comparado sin espacios en los extremos). El usuario sale siempre del token, nunca de un id que mande el cliente, y cualquier otro campo del body se ignora. El valor se trata como texto opaco (no se valida el formato) y solo se devuelve en el perfil propio. **Cambio de contrato para el frontend:** la app debe llamarlo cuando cambie el token del dispositivo, porque hasta ahora solo se podía mandar al registrarse. |
+| `PUT /users/me/doctor-request` | Body `{specialty, licenseType, licenseNumber, licenseProvince}`. Un `PATIENT` pide ser médico; sigue siendo paciente hasta que un operador lo apruebe. 204 sin body; 400, 401, 403, 409, 415 o 429. Detalle en [Alta de médicos](#alta-de-médicos). |
 | `POST /users/me/deactivate` | Body `{password}`. Da de baja la cuenta del usuario del token (`PATIENT` o `CAREGIVER`) y cierra sus accesos. 204 sin body; 400, 401, 403, 415 o 429. Detalle en [Baja de la propia cuenta](#baja-de-la-propia-cuenta). |
 | `GET /treatments/user/{userId}` | Tratamientos vigentes (sin eliminados) del usuario. 403 si `userId` no es el propio ni el de un paciente vigente (no dado de baja) que el usuario cuida; ver la tabla de permisos de [Autorización por dueño](#autorización-por-dueño-rn-01-rn-09). |
 | `GET /treatments`, `GET /treatments/{id}` | Tratamientos vigentes (sin eliminados ni los de usuarios dados de baja) propios y de los pacientes que el usuario cuida. Por id: 404 si no existe, está eliminado o es ajeno (ver [Autorización por dueño](#autorización-por-dueño-rn-01-rn-09)). |
@@ -263,7 +265,7 @@ El access token deja de servir de inmediato (401), porque el filtro JWT comprueb
 
 **Qué se conserva.** Los tratamientos, recordatorios, tomas, notificaciones, el historial médico, el nombre y el email no se modifican. El email **sigue ocupado**: registrarse otra vez con él responde 409 "El email ya está registrado".
 
-**Médicos.** No pueden usar este endpoint (403). Su alta la hace un operador (ver [Alta de médicos](#alta-de-médicos)) y la API no ofrece forma de darlos de baja.
+**Médicos.** No pueden usar este endpoint (403), tampoco el paciente que pasó a ser médico por la aprobación de su pedido; qué hacer con esa baja es una decisión de producto pendiente. El alta la aprueba un operador (ver [Alta de médicos](#alta-de-médicos)) y la API no ofrece forma de darlos de baja.
 
 **Efectos en los demás accesos.** Valen para cualquier usuario con `user.deleted_at` no nulo:
 
@@ -300,6 +302,7 @@ Los endpoints de las tandas A y B reciben un DTO de entrada con Bean Validation 
 | `POST /users/register` | `name`, `email`, `passwordHash` (alias `password`), `role`, `fcmToken` | `name`, `email`, contraseña | `name` ≤ 150; `email` con formato válido y ≤ 254; `fcmToken` ≤ 255; `role` solo `PATIENT` o `CAREGIVER` |
 | `PUT /users/me/fcm-token` | `fcmToken` | `fcmToken` | No vacío (después de quitar espacios y caracteres de control en los extremos) y ≤ 255, medido sobre el valor enviado |
 | `POST /users/me/deactivate` | `password` | `password` | No en blanco y ≤ 128 |
+| `PUT /users/me/doctor-request` | `specialty`, `licenseType`, `licenseNumber`, `licenseProvince` | `specialty`, `licenseType`, `licenseNumber`; `licenseProvince` si es `PROVINCIAL` | `specialty` ≤ 100, `licenseNumber` ≤ 20 y `licenseProvince` ≤ 100, medidos sobre el valor enviado; además el service aplica las reglas de [Alta de médicos](#alta-de-médicos) sobre el valor recortado |
 | `POST /treatments/register` | `user{id}`, `medication{id}`, `dosage`, `frequency`, `startDate`, `endDate`, `startTime`, `endTime` | `user.id`, `medication.id`, `dosage`, `frequency`, `startDate` | `dosage` y `frequency` ≤ 100. Nace con `completed=false` y `hasActiveReminders=false` |
 | `PUT /treatments/{id}` | `dosage`, `frequency`, `startDate`, `endDate`, `startTime`, `endTime` | `dosage`, `frequency`, `startDate` | `dosage` y `frequency` ≤ 100 |
 | `POST /reminders/register` | `treatment{id}`, `time`, `daysOfWeek`, `intervalDays`, `startDate`, `message` | `treatment.id`, `time`, `message` | `message` ≤ 255; `daysOfWeek` hasta 7 elementos; `intervalDays` entre 1 y 365; `intervalDays` y `daysOfWeek` no pueden ir juntos; `startDate` va si y solo si va `intervalDays`. Nace con `active=true` |
@@ -314,6 +317,7 @@ Los endpoints de las tandas A y B reciben un DTO de entrada con Bean Validation 
 - **Contraseña de registro.** Entre 8 y 72 caracteres, con al menos una letra y un dígito, y como máximo **72 bytes en UTF-8** (límite de BCrypt: una `ñ` ocupa 2 bytes, así que una contraseña con acentos puede ser rechazada antes de los 72 caracteres). El login no aplica esta política, para no dejar afuera a quienes ya tienen una contraseña anterior; una contraseña de más de 72 bytes en el login responde 401 "Credenciales incorrectas" como cualquier contraseña incorrecta.
 - **Mensaje de error.** Una falla de validación responde 400 con `Campos inválidos: a, b`: solo los **nombres** de los campos (ordenados, sin repetir; los anidados como `medication.id`), nunca el valor rechazado. La contraseña se nombra `password`, venga como `passwordHash` o como `password`.
 - **Orden.** La validación corre antes que la autorización por dueño: con un body inválido se responde 400 antes que 403 o 404.
+- **Pedido de médico.** `PUT /users/me/doctor-request` valida en dos etapas: primero las anotaciones del DTO (con el mensaje de arriba, que nombra todos los campos que fallan) y, después de comprobar usuario, rol y límite de envíos, las reglas del service, que nombran solo el primer campo inválido.
 - **Medicamento.** En `POST /treatments/register`, un medicamento inexistente o dado de baja responde 400 "El medicamento indicado no existe". Se chequea después de autorizar sobre el paciente.
 - **Usuarios referenciados.** Un usuario inexistente, eliminado o con un rol que no corresponde (por ejemplo un `doctor` que no es `DOCTOR`) responde siempre el mismo 400 "El usuario indicado no existe o no tiene el rol requerido (ROL)", para que no se pueda averiguar qué ids existen ni qué rol tienen.
 - **Mensajes de los services.** Las reglas de negocio conservan su mensaje (409 de vínculo duplicado, 400 de cuidador sin rol `CAREGIVER`, 400 unificado de usuario inexistente o de otro rol, 403/404 de la autorización). Con un campo faltante o fuera de límite responde antes el 400 "Campos inválidos: …".
@@ -343,10 +347,12 @@ La identidad sale siempre del token. Un recurso ajeno, inexistente o eliminado l
 - El paciente confirma sin depender de esta regla.
 - Los listados devuelven solo las citas en las que el usuario participa.
 
+**Pedido de médico y datos de matrícula.** Solo un `PATIENT` puede pedir ser médico, y solo para sí mismo: el usuario sale del token y el rol se lee de la base, no del token (un `CAREGIVER` o un `DOCTOR` reciben 403). La especialidad y la matrícula de un médico con pedido `APPROVED` las ve cualquier usuario autenticado en el listado de médicos, y quien puede ver su perfil reducido. El estado y la fecha del pedido solo los ve su dueño. Detalle en [Alta de médicos](#alta-de-médicos).
+
 **Limitaciones conocidas del historial médico.**
 
 - *No se guarda el autor de cada entrada.* `medical_history` no tiene un campo de autor (agregarlo exigiría migrar la base), así que no se distingue si una entrada la escribió el paciente o un médico.
-- *Cita agendada por el médico y sin vencimiento.* Un médico ya no puede darse acceso al historial de un paciente agendando una cita por su cuenta ni confirmándola: la cita que agenda el médico nace `PENDING`, solo el paciente puede dejarla `CONFIRMED` y el historial exige `CONFIRMED`. El médico necesita una cita `CONFIRMED` para `GET /users/{pacienteId}` y para `GET /medical-appointments/patient/{pacienteId}`. Límites que se aceptan: no hay vencimiento, así que una cita `CONFIRMED` da acceso hasta que el paciente la cancele o la pase a `PENDING`, o hasta que alguno de los dos se dé de baja; el médico necesita conocer el `id` del paciente (no hay un listado de pacientes para médicos); el paciente ve el perfil reducido del médico (`id`, `name`, `email` y `role`) con una cita `PENDING` o `CONFIRMED`; si el paciente retira el consentimiento pasando la cita a `PENDING`, el médico sigue leyendo la fecha, el motivo y el estado de esa cita con `GET /medical-appointments` y `GET /medical-appointments/{id}`, porque sigue siendo participante de la cita; y el 400 del alta de citas (usuario inexistente o con rol incorrecto) frente al 201 permite enumerar UUID, como ya ocurría.
+- *Cita agendada por el médico y sin vencimiento.* Un médico ya no puede darse acceso al historial de un paciente agendando una cita por su cuenta ni confirmándola: la cita que agenda el médico nace `PENDING`, solo el paciente puede dejarla `CONFIRMED` y el historial exige `CONFIRMED`. El médico necesita una cita `CONFIRMED` para `GET /users/{pacienteId}` y para `GET /medical-appointments/patient/{pacienteId}`. Límites que se aceptan: no hay vencimiento, así que una cita `CONFIRMED` da acceso hasta que el paciente la cancele o la pase a `PENDING`, o hasta que alguno de los dos se dé de baja; el médico necesita conocer el `id` del paciente (no hay un listado de pacientes para médicos); el paciente ve el perfil reducido del médico (`id`, `name`, `email`, `role` y, si su pedido está `APPROVED`, la especialidad y la matrícula) con una cita `PENDING` o `CONFIRMED`; si el paciente retira el consentimiento pasando la cita a `PENDING`, el médico sigue leyendo la fecha, el motivo y el estado de esa cita con `GET /medical-appointments` y `GET /medical-appointments/{id}`, porque sigue siendo participante de la cita; y el 400 del alta de citas (usuario inexistente o con rol incorrecto) frente al 201 permite enumerar UUID, como ya ocurría.
 
 **Citas y acceso al historial médico.** La cita que agenda el paciente nace `CONFIRMED` y la que agenda el médico nace `PENDING`; el cliente no puede mandar el estado. Al agendar una cita, el paciente autoriza al médico a ver y crear su historial médico mientras la cita esté `CONFIRMED`; lo retira pasándola a `PENDING` o cancelándola. El paciente confirma, retira (pasándola a `PENDING`) o cancela; el médico solo puede cancelar. **Cambio de contrato para el frontend:** el médico ya no puede confirmar ni reabrir una cita (403); las citas del paciente nacen `CONFIRMED`; el paciente confirma las que agendó el médico con `PUT /medical-appointments/{id}/status?status=CONFIRMED`; y el médico necesita una cita `CONFIRMED` para ver o crear el historial médico de un paciente. Además, un médico con una cita solo `PENDING` recibe 404 en `GET /users/{pacienteId}` y 403 en `GET /medical-appointments/patient/{pacienteId}` hasta que el paciente la confirma; sigue viendo sus citas con `GET /medical-appointments` y `GET /medical-appointments/{id}`.
 
@@ -394,15 +400,74 @@ El SQL por consola (`spring.jpa.show-sql`) está apagado; se activa con la varia
 
 #### Alta de médicos
 
-El auto-registro (`POST /users/register`) no permite el rol `DOCTOR`: si no, cualquiera podría registrarse como médico y la RN-09 perdería sentido. Un médico se da de alta a mano en la base, con una de estas dos variantes (sin credenciales reales en el repositorio):
+El auto-registro (`POST /users/register`) no permite el rol `DOCTOR`: si no, cualquiera podría registrarse como médico y la RN-09 perdería sentido. Quien quiere ser médico se registra como `PATIENT`, envía su especialidad y su matrícula, y sigue siendo paciente hasta que un operador las verifica y aprueba el pedido. El rol `DOCTOR` significa médico aprobado (los dados de alta antes de este cambio lo son por su rol, aunque no tengan matrícula cargada). El pedido no cambia ninguna regla de autorización existente.
 
-1. **Registrar y promover.** El futuro médico se registra por la API como `PATIENT` y un operador cambia el rol. El cambio se refleja en el próximo refresh de la sesión (`POST /auth/refresh` lee el rol de la base) o, mientras el frontend no refresque, al vencer el access token (24 h por defecto); cerrar sesión e iniciar de nuevo lo aplica de inmediato, porque el rol viaja dentro del JWT.
+**1. El pedido.** `PUT /users/me/doctor-request`, con `Authorization: Bearer <token>`. Solo texto, sin archivos adjuntos.
 
-```sql
-UPDATE "user" SET role = 'DOCTOR' WHERE email = 'medico@example.com' AND deleted_at IS NULL;
+```json
+{
+  "specialty": "Especialidad de ejemplo",
+  "licenseType": "PROVINCIAL",
+  "licenseNumber": "PRUEBA-0001",
+  "licenseProvince": "Córdoba"
+}
 ```
 
-2. **Insertar directamente.** Generá un hash BCrypt de la contraseña (cualquiera de los dos comandos pide la contraseña sin dejarla en el historial) y usalo en el `INSERT`. Spring acepta los prefijos `$2a$`, `$2b$` e `$2y$`.
+Éxito: 204 sin body. El usuario sale siempre del token; un `id`, `role`, `status` o `requestedAt` en el body se ignoran.
+
+| Campo | Regla |
+|---|---|
+| `specialty` | Obligatoria. Se recorta; de 1 a 100 caracteres, con al menos una letra. No admite caracteres de control, de formato (ancho cero, bidireccionales), separadores de línea o párrafo ni espacios distintos del común |
+| `licenseType` | Obligatorio: el texto `NATIONAL` o `PROVINCIAL` (un número no se acepta) |
+| `licenseNumber` | Obligatorio. Se recorta; de 1 a 20 caracteres entre letras `A-Z` o `a-z`, dígitos y guion, con al menos un dígito del 1 al 9 y sin guiones al principio, al final o seguidos. Se guarda en mayúsculas. Es un supuesto: el formato real de las matrículas está **sin verificar** |
+| `licenseProvince` | Con `PROVINCIAL`, obligatoria: una de las 24 jurisdicciones (las 23 provincias y la Ciudad Autónoma de Buenos Aires), sin importar mayúsculas ni tildes; se guarda el nombre canónico. Con `NATIONAL`, debe faltar o estar vacía (solo espacios cuenta como vacía) |
+
+Los largos máximos del DTO (`specialty` ≤ 100, `licenseNumber` ≤ 20, `licenseProvince` ≤ 100) se miden sobre el valor enviado, antes de recortar: un valor que solo entra después de recortar se rechaza.
+
+| Status | `message` | Cuándo |
+|---|---|---|
+| 400 | El cuerpo de la solicitud no es válido | Falta el body, el JSON está mal formado o `licenseType` es desconocido o no es un texto |
+| 400 | Campos inválidos: … | Un campo falta o no cumple su regla. Las validaciones del DTO nombran todos los campos que fallan; las del service, solo el primero, en este orden: `specialty`, `licenseType`, `licenseNumber`, `licenseProvince` |
+| 401 | Se requiere un token de autenticación válido | Sin token, con uno inválido o con uno de un usuario dado de baja |
+| 401 | Sesión inválida o vencida. Iniciá sesión de nuevo | El usuario dejó de estar vigente después de autenticarse |
+| 403 | Solo un paciente puede pedir ser médico | El usuario es `CAREGIVER` o `DOCTOR` (según la base, no según el token) |
+| 409 | No se pudo guardar el pedido. Probá de nuevo | El guardado no afectó ninguna fila y el usuario sigue siendo un paciente vigente (caso defensivo: el rol o el estado del usuario cambió justo durante el guardado) |
+| 415 | Tipo de contenido no soportado | El `Content-Type` no es JSON |
+| 429 | Demasiados intentos fallidos. Probá de nuevo más tarde | Bloqueo por cantidad de envíos |
+
+El orden es: token y validaciones del DTO, usuario vigente, rol, límite de envíos, validaciones del service y guardado. Por eso un usuario que no es paciente y manda un body que el DTO rechaza recibe 400 y no 403.
+
+**Límite de envíos.** Tras 5 envíos aceptados de un usuario, cada uno a menos de 15 minutos del anterior, se bloquea 15 minutos y responde 429. Usa el mismo limitador que el login, con una clave propia por usuario (sin IP), por eso el mensaje dice "fallidos" aunque los envíos hayan sido válidos. Un body inválido no cuenta. El contador vive en memoria: se pierde al reiniciar la aplicación, no se comparte entre varias instancias y no es atómico (pedidos paralelos pueden superar los 5).
+
+**2. Estados.** El pedido queda en `doctor_request_status` (`PENDING`, `APPROVED` o `REJECTED`) con su fecha en `doctor_requested_at`. Enviarlo lo deja `PENDING` con la fecha actual; reenviarlo mientras está `PENDING` pisa los datos y renueva la fecha; después de un `REJECTED`, un nuevo envío vuelve a `PENDING`.
+
+**3. Verificación y aprobación.** Un operador (Agustin o MarEluneyGomez) verifica en el registro público que la matrícula sea válida, que esté a nombre de la persona (comparando con el nombre de la cuenta) y que la especialidad coincida. Si los datos coinciden, aprueba. Si la matrícula, el nombre o la especialidad no coinciden o dejan dudas, puede escribir a la persona al email con el que se registró para pedir una aclaración antes de decidir (aprobar o rechazar); no es un paso obligatorio de cada aprobación. Si quien pide tiene tratamientos activos (columna `active_treatments_count` de la bandeja), hay que resolverlos o hablar con la persona antes de aprobar. No hay endpoint ni rol de administrador para esto (mejora futura), la aplicación no avisa al usuario y no se guarda el motivo del rechazo. El SQL está en [`database/operator-queries.sql`](database/operator-queries.sql):
+
+- **a)** bandeja de pedidos pendientes, con la cantidad de otros usuarios vigentes (`same_license_count`) y de cuentas dadas de baja (`same_license_deleted_count`) que declararon la misma matrícula, y los tratamientos activos de quien pide (`active_treatments_count`);
+- **b)** aprobar: cambia el rol a `DOCTOR` y el estado a `APPROVED`;
+- **c)** rechazar: cambia el estado a `REJECTED` sin tocar el rol;
+- **d)** cargar la matrícula de médicos que ya existían;
+- **e)** revocar una aprobación, en una transacción: vuelve el rol a `PATIENT`, deja el pedido `REJECTED`, revoca los refresh tokens y cancela las citas `PENDING` y `CONFIRMED` donde figura como médico. No borra los historiales que ya cargó. La matrícula queda libre, porque el índice solo cubre los `APPROVED`.
+
+Se ejecuta un bloque a la vez, reemplazando antes los valores entre `< >` (no ejecutar el archivo completo). Los bloques b, c y d deben devolver exactamente una fila; si b o c devuelven cero, el pedido cambió y hay que volver a mirar la bandeja. El bloque e se ejecuta sentencia por sentencia, revisando cada resultado antes del `COMMIT`. Las fechas usan la zona `America/Argentina/Buenos_Aires`: con otra `MEDTRACKER_TIMEZONE` hay que cambiarla en los bloques.
+
+**Matrículas repetidas.** El índice único parcial `user_doctor_license_approved_key` cubre solo los pedidos `APPROVED` de usuarios no dados de baja, y compara tipo, número en forma canónica (mayúsculas, solo letras y dígitos, sin ceros iniciales: `012-345` y `12345` son la misma) y provincia en minúsculas. Dos pedidos `PENDING` con la misma matrícula se aceptan: el operador lo ve en el contador de la bandeja, y la segunda aprobación falla por el índice. Dar de baja a un médico (a mano, porque la API no lo permite) libera su matrícula. El índice distingue tildes: por la API la provincia se guarda siempre con su nombre canónico, pero en el bloque d hay que escribirla así a mano ("Córdoba", no "Cordoba"), porque la base no valida la lista de provincias ni el formato del número.
+
+**Qué cambia para el médico aprobado.** Cada usuario tiene un solo rol, así que deja de usar la aplicación como paciente. Conserva lo que ya tenía, pero no se le pueden crear tratamientos, citas ni historial como paciente (400 de usuario con otro rol), tampoco puede crear vínculos de cuidador como paciente (400 "El usuario indicado no existe o no tiene el rol requerido (PATIENT)"; los vínculos que ya tenía se conservan), no puede dar de alta medicamentos (403) y no puede darse de baja con `POST /users/me/deactivate` (403; decisión de producto pendiente).
+
+**Cuándo se ve el rol nuevo.** El rol viaja dentro del JWT, y `POST /auth/refresh` lo vuelve a leer de la base. Con el token anterior a la aprobación, el único chequeo que decide con el rol del token es el alta de medicamentos (`MedicationService`), así que un médico recién aprobado todavía puede crear medicamentos hasta que lo renueve. El frontend renueva la sesión solo cuando recibe un 401: para ver el modo médico al instante hay que cerrar sesión y volver a entrar; si no, cambia cuando vence el access token (24 h por defecto) y la app lo renueva.
+
+**Alta manual (solo casos especiales).** Para un médico que no puede pasar por el pedido. Si ya tiene cuenta como paciente y nunca envió un pedido, se le cambia el rol:
+
+```sql
+UPDATE "user" SET role = 'DOCTOR' WHERE email = 'medico@example.com' AND deleted_at IS NULL AND role = 'PATIENT' AND doctor_request_status IS NULL RETURNING id;
+```
+
+Debe devolver exactamente una fila; si devuelve cero, el usuario no existe, no es paciente o ya tiene un pedido.
+
+No hay que promover así a quien tiene un pedido `PENDING` (se aprueba con el bloque b) ni `REJECTED` (tiene que reenviarlo): el bloque b exige `PATIENT` y `PENDING`, y el d exige que no haya pedido, así que quedaría como médico sin matrícula publicada.
+
+Si no tiene cuenta, se inserta directamente (sin credenciales reales en el repositorio). Generá un hash BCrypt de la contraseña (cualquiera de los dos comandos pide la contraseña sin dejarla en el historial) y usalo en el `INSERT`. Spring acepta los prefijos `$2a$`, `$2b$` e `$2y$`. En los dos casos, la matrícula se carga después con el bloque d.
 
 ```bash
 htpasswd -nBC 10 "" | tr -d ':\n'
@@ -415,7 +480,34 @@ INSERT INTO "user" (name, email, password_hash, role)
 VALUES ('Dra. Ejemplo', 'medico@example.com', '<hash BCrypt generado>', 'DOCTOR');
 ```
 
-Para auditar los médicos existentes: `SELECT id, name, email, created_at FROM "user" WHERE role = 'DOCTOR' AND deleted_at IS NULL ORDER BY created_at;`
+Para auditar los médicos existentes: `SELECT id, name, email, created_at, doctor_request_status FROM "user" WHERE role = 'DOCTOR' AND deleted_at IS NULL ORDER BY created_at;` (los que tienen `doctor_request_status` en `NULL` todavía no tienen la matrícula cargada).
+
+**Qué se publica.** `GET /users?role=DOCTOR`, los demás listados de `GET /users` y el perfil reducido de `GET /users/{id}` incluyen `specialty`, `licenseType`, `licenseNumber` y `licenseProvince`, con valor solo para un médico con pedido `APPROVED`; en cualquier otro caso van en `null`. Los médicos que ya existían quedan así hasta que un operador cargue su matrícula con el bloque d. El estado y la fecha del pedido solo los ve su dueño, dentro de `doctorRequest` en su propio usuario (`GET /users/{id}` propio, login y refresh); `doctorRequest` es `null` si nunca hizo un pedido. No existe `GET /users/me`.
+
+**Cambio de contrato para el frontend:**
+
+- Hay un endpoint nuevo, `PUT /users/me/doctor-request`, y falta la pantalla "Quiero ser médico".
+- Antes de enviar, la pantalla debe avisar que ser médico implica dejar de usar la aplicación como paciente.
+- Tras la aprobación, el usuario tiene que cerrar sesión y volver a entrar para ver el modo médico al instante.
+- El propio usuario trae `doctorRequest`, con `status`, `specialty`, `licenseType`, `licenseNumber`, `licenseProvince` y `requestedAt`.
+- Los listados de usuarios y de médicos y el perfil reducido traen cuatro campos nuevos; agregar campos no rompe al frontend actual.
+- El selector de rol del registro todavía ofrece "Médico", que la API rechaza con 400.
+- Cuando cambia el rol hay que cancelar los avisos locales de tomas ya programados.
+- Las pantallas de médico y de citas deberían decidir por la posición en la cita (`doctorId === user.id`) y no por el rol: quien pasa a ser médico conserva las citas que tenía como paciente.
+
+**Limitaciones conocidas del alta de médicos.**
+
+- No hay administrador, aviso al usuario ni motivo del rechazo.
+- La verificación de la matrícula es manual: la aplicación no la contrasta con ningún registro.
+- El nombre de la cuenta lo escribe quien se registra, así que no prueba su identidad: la verificación depende del criterio del operador.
+- Aprobar no toca los tratamientos activos: la bandeja los cuenta (`active_treatments_count`) y el operador tiene que resolverlos antes.
+- Una aprobación se revoca a mano (bloque e); la revocación no borra los historiales que el médico ya cargó.
+- El formato del número de matrícula está sin verificar.
+- El límite de envíos vive en memoria.
+- Un pedido `APPROVED` conserva en `doctor_requested_at` la fecha del pedido; no hay un campo con la fecha de aprobación.
+- Qué hacer con la baja de un médico está pendiente de decisión.
+- Cualquier usuario autenticado ve el nombre, la especialidad y la matrícula de los médicos aprobados.
+- Los tests usan repositorios mockeados: la migración, el SQL de operadores y el `UPDATE` del pedido están sin verificar contra una base real.
 
 La zona horaria que define "hoy" y la hora del job diario se configura con `medtracker.timezone` (variable `MEDTRACKER_TIMEZONE`, por defecto `America/Argentina/Buenos_Aires`). Para que la generación sea idempotente también a nivel base, `database/schema.sql` incluye el índice único `dose_reminder_scheduled_key`; en una base ya creada hay que aplicarlo a mano:
 
@@ -557,8 +649,14 @@ Un job (`DosePushScheduler`) envía un push al paciente dueño del tratamiento (
 | name | VARCHAR | Nombre del usuario |
 | email | VARCHAR | Email (único, usado para login) |
 | password_hash | VARCHAR | Contraseña encriptada |
-| role | ENUM | `PATIENT` / `CAREGIVER` / `DOCTOR` (paciente, tutor/responsable, o médico; este último solo relevante para `medical_appointment`) |
+| role | ENUM | `PATIENT` / `CAREGIVER` / `DOCTOR` (paciente, tutor/responsable, o médico aprobado). Pesa en las citas (el médico de una cita debe ser `DOCTOR` y el paciente `PATIENT`), en los tratamientos, el historial médico y los vínculos de cuidador (solo se crean para un `PATIENT`; el cuidador debe ser `CAREGIVER`), en el alta de medicamentos (`PATIENT` o `CAREGIVER`), en la baja de la propia cuenta (un `DOCTOR` no puede), en el pedido de médico (solo `PATIENT`), en el registro (no admite `DOCTOR`) y en el listado de médicos. El acceso a un historial ajeno no mira el rol: depende de una cita `CONFIRMED` en la que se figura como médico (el cuidador no accede) |
 | fcm_token | VARCHAR | Token del dispositivo para notificaciones push (uno por usuario; se quita si otro usuario registra el mismo, al cerrar sesión o si FCM lo rechaza) |
+| doctor_specialty | VARCHAR(100) (nullable) | Especialidad declarada en el pedido de médico |
+| doctor_license_type | VARCHAR(20) (nullable) | `NATIONAL` / `PROVINCIAL` (restringido con `CHECK`) |
+| doctor_license_number | VARCHAR(20) (nullable) | Número de matrícula |
+| doctor_license_province | VARCHAR(100) (nullable) | Provincia que emitió la matrícula; tiene valor si y solo si el tipo es `PROVINCIAL` (`CHECK`) |
+| doctor_request_status | VARCHAR(20) (nullable) | Estado del pedido: `PENDING` / `APPROVED` / `REJECTED` (restringido con `CHECK`) |
+| doctor_requested_at | TIMESTAMP (nullable) | Fecha del último envío del pedido (o de la carga manual de la matrícula). Con la especialidad, el tipo, el número y el estado se cargan todos juntos o ninguno (`CHECK`) |
 | created_at | TIMESTAMP | Fecha de alta del registro |
 | updated_at | TIMESTAMP | Fecha de última modificación del registro |
 | deleted_at | TIMESTAMP (nullable) | Fecha de eliminación lógica (soft delete). NULL si el registro está activo |
@@ -779,7 +877,7 @@ ALTER TABLE treatment ADD COLUMN end_time TIME;
 - **Cómo funciona.** `POST /auth/login` devuelve además `refreshToken` y `refreshExpiresIn` (segundos). `POST /auth/refresh` con `{refreshToken}` revoca ese token y devuelve un par nuevo (access + refresh con otra ventana completa): la sesión se cierra tras 48 h sin uso. `POST /auth/logout` revoca el token enviado. Detalle de códigos en la tabla de endpoints.
 - **Reuso.** Presentar un refresh token ya rotado se toma como robo: se revocan todos los refresh tokens del usuario (en todos sus dispositivos) y se responde 401. Por eso el cliente debe hacer un solo refresh a la vez; dos simultáneos con el mismo token hacen que uno gane y el otro cierre la sesión. Un token cerrado con logout o revocado por la baja, en cambio, responde 401 sin cerrar las demás sesiones.
 - **Revalidación.** Un refresh con un token vigente lee el usuario de la base: si fue dado de baja sin que se revocara ese token (por ejemplo, a mano en la base) responde 401 y se revocan sus tokens. La [baja por la API](#baja-de-la-propia-cuenta) ya los revoca, así que ahí el 401 es el de un token revocado. El rol del access token nuevo sale de la base, no del token viejo.
-- **Variables.** `JWT_REFRESH_EXPIRATION_MINUTES` (por defecto 2880 = 48 h) y `JWT_EXPIRATION_MINUTES` (access, por defecto 1440 = 24 h). **El access token no se acortó en esta versión**, para no desloguear cada hora al frontend que todavía no refresca. Cuando el frontend implemente el refresh, se recomienda bajarlo con `JWT_EXPIRATION_MINUTES=60`, sin cambios de código: así un cambio de rol se ve en hasta 60 min en vez de 24 h. El access token sí se revalida contra la base en cada pedido, pero solo la existencia y la baja del usuario: un usuario dado de baja pierde el acceso de inmediato (401), mientras que el rol sale del token y un cambio de rol no se ve hasta que vence el access token o se hace un refresh.
+- **Variables.** `JWT_REFRESH_EXPIRATION_MINUTES` (por defecto 2880 = 48 h) y `JWT_EXPIRATION_MINUTES` (access, por defecto 1440 = 24 h). **El access token sigue en 24 h por defecto.** El frontend ya renueva la sesión cuando recibe un 401, así que se puede bajar con `JWT_EXPIRATION_MINUTES=60`, sin cambios de código. El filtro revalida el access token contra la base en cada pedido, pero solo la existencia y la baja del usuario: un usuario dado de baja pierde el acceso de inmediato (401). El rol que trae el token no se actualiza hasta emitir otro, aunque el único chequeo que decide con él es el alta de medicamentos (los demás leen el rol de la base). La app cambia de modo cuando recibe el usuario nuevo: al renovar la sesión o al volver a iniciarla.
 - **Rate limit.** Tras 5 refresh inválidos desde una IP, `POST /auth/refresh` responde 429 durante 15 minutos, con el mismo contador en memoria del login. Cuentan un token desconocido y uno ya revocado: rotado, cerrado con logout, revocado por la baja o por la revocación total tras un reuso. Un token vencido que no estaba revocado no cuenta (mientras la limpieza no lo haya borrado: después es desconocido).
 - **Limpieza.** Un job diario (03:30, zona `medtracker.timezone`) borra los refresh tokens vencidos hace más de 7 días; los revocados se conservan hasta entonces para poder detectar el reuso. Reusar un token cerrado con logout responde 401 sin cerrar las demás sesiones: solo un token ya rotado dispara la revocación total.
 
@@ -791,6 +889,8 @@ CREATE UNIQUE INDEX notification_dose_id_key ON notification (dose_id);
 ```
 
 La reversión está en `database/rollback-notification-dose-id.sql` y aborta si ya hay notificaciones con `dose_id`, porque revertir las perdería. Como la entidad la mapea y `ddl-auto=validate` la exige, **hay que migrar antes de desplegar** esta versión; la versión anterior sigue funcionando sobre la base migrada (no usa la columna y Hibernate en `validate` ignora las columnas de más).
+
+**9. Pedido de médico y matrícula.** `user` suma seis columnas, todas **nullable y sin `DEFAULT`**: `doctor_specialty`, `doctor_license_type`, `doctor_license_number`, `doctor_license_province`, `doctor_request_status` y `doctor_requested_at`. Se agregan cuatro `CHECK` (`user_doctor_license_type_check`, `user_doctor_request_status_check`, `user_doctor_request_complete_check` y `user_doctor_license_province_check`) y el índice único parcial `user_doctor_license_approved_key`, que requiere PostgreSQL 15 o superior (`NULLS NOT DISTINCT`). Es un cambio aditivo en una transacción, en `database/migration-doctor-request.sql`; la reversión está en `database/rollback-doctor-request.sql` y aborta si ya hay datos cargados en esas columnas, porque revertir los perdería. Para revertir, primero se vuelve a la versión anterior de la aplicación y después se corre el rollback. Como la entidad las mapea y `ddl-auto=validate` las exige, **hay que migrar antes de desplegar** esta versión; la versión anterior sigue funcionando sobre la base migrada (Hibernate en `validate` ignora las columnas de más).
 
 ---
 
@@ -947,5 +1047,23 @@ La reversión está en `database/rollback-notification-dose-id.sql` y aborta si 
 - **Flujos alternativos:**
   - **1a.** No hay registros → el sistema muestra un estado vacío.
 - **Postcondición:** El paciente visualiza su historial médico completo.
+
+---
+
+### CU-11: Pedir ser médico
+
+- **Actor:** Usuario autenticado (paciente)
+- **Precondición:** El usuario tiene una cuenta con rol `PATIENT`.
+- **Flujo principal:**
+  1. El paciente envía su especialidad y su matrícula (nacional o provincial).
+  2. El sistema valida los datos y guarda el pedido como `PENDING`.
+  3. Un operador verifica la matrícula en el registro público.
+  4. El operador aprueba el pedido y el usuario pasa a tener rol `DOCTOR`.
+- **Flujos alternativos:**
+  - **1a.** El usuario no es paciente → el sistema responde "Solo un paciente puede pedir ser médico".
+  - **2a.** Algún dato falta o no es válido → el sistema informa los campos inválidos y no guarda el pedido.
+  - **2b.** Demasiados envíos seguidos → el sistema bloquea nuevos envíos durante 15 minutos.
+  - **4a.** El operador no puede verificar la matrícula → rechaza el pedido (`REJECTED`); el usuario sigue siendo paciente y puede volver a enviarlo.
+- **Postcondición:** El usuario queda como médico aprobado, con su especialidad y matrícula visibles en el listado de médicos.
 
 ---

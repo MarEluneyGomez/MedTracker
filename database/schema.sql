@@ -8,10 +8,39 @@ CREATE TABLE "user" (
     password_hash VARCHAR(255) NOT NULL,
     role user_role NOT NULL,
     fcm_token VARCHAR(255),
+    -- pedido de alta como medico: todo NULL si el usuario nunca lo hizo
+    doctor_specialty VARCHAR(100),
+    doctor_license_type VARCHAR(20),
+    doctor_license_number VARCHAR(20),
+    doctor_license_province VARCHAR(100),
+    doctor_request_status VARCHAR(20),
+    doctor_requested_at TIMESTAMP,
     created_at TIMESTAMP NOT NULL DEFAULT now(),
     updated_at TIMESTAMP NOT NULL DEFAULT now(),
-    deleted_at TIMESTAMP
+    deleted_at TIMESTAMP,
+    CONSTRAINT user_doctor_license_type_check
+        CHECK (doctor_license_type IN ('NATIONAL', 'PROVINCIAL')),
+    CONSTRAINT user_doctor_request_status_check
+        CHECK (doctor_request_status IN ('PENDING', 'APPROVED', 'REJECTED')),
+    -- un pedido se carga completo o no se carga (la provincia va aparte)
+    CONSTRAINT user_doctor_request_complete_check
+        CHECK (num_nonnulls(doctor_specialty, doctor_license_type, doctor_license_number,
+            doctor_request_status, doctor_requested_at) IN (0, 5)),
+    -- la provincia existe si y solo si la matricula es provincial
+    CONSTRAINT user_doctor_license_province_check
+        CHECK ((doctor_license_province IS NOT NULL)
+            = (doctor_license_type IS NOT DISTINCT FROM 'PROVINCIAL'))
 );
+
+-- Una matricula aprobada no puede repetirse entre usuarios activos.
+-- NULLS NOT DISTINCT hace que dos matriculas nacionales (provincia NULL) con el
+-- mismo numero cuenten como duplicadas. El numero se compara en su forma
+-- canonica (mayusculas, solo letras y digitos, sin ceros iniciales).
+CREATE UNIQUE INDEX user_doctor_license_approved_key
+    ON "user" (doctor_license_type,
+        ltrim(regexp_replace(upper(doctor_license_number), '[^A-Z0-9]', '', 'g'), '0'),
+        lower(doctor_license_province)) NULLS NOT DISTINCT
+    WHERE doctor_request_status = 'APPROVED' AND deleted_at IS NULL;
 
 -- Catálogo compartido, de solo lectura para los usuarios y sin dato sensible
 -- ni dueño individual: no hay riesgo de enumeración/IDOR, por eso usa clave

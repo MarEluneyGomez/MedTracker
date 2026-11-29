@@ -24,6 +24,8 @@ public class UserDTO {
     private String fcmToken;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    // null si el usuario nunca pidió ser médico
+    private DoctorRequestDTO doctorRequest;
 
     // Constructor auxiliar para mapear desde la entidad
     public UserDTO(User user) {
@@ -34,5 +36,6 @@ public class UserDTO {
         this.fcmToken = user.getFcmToken();
         this.createdAt = user.getCreatedAt();
         this.updatedAt = user.getUpdatedAt();
+        this.doctorRequest = user.getDoctorRequestStatus() == null ? null : new DoctorRequestDTO(user);
     }
 }

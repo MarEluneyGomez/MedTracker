@@ -1,5 +1,6 @@
 package com.medtracker.medtracker.controller;
 
+import com.medtracker.medtracker.dto.DoctorApplicationRequestDTO;
 import com.medtracker.medtracker.dto.DoseAdherenceDTO;
 import com.medtracker.medtracker.model.Dose;
 import com.medtracker.medtracker.model.Reminder;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
@@ -23,6 +25,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
@@ -33,6 +36,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -146,7 +151,7 @@ class ReadAndAuthControllersTest {
     }
 
     @Test
-    void listDoctorsReturnsOnlyIdAndName() throws Exception {
+    void listDoctorsDoesNotExposeEmailRoleOrDeviceData() throws Exception {
         when(userService.findDoctors()).thenReturn(List.of(user()));
 
         mockMvc.perform(get("/users").param("role", "DOCTOR"))
@@ -157,6 +162,74 @@ class ReadAndAuthControllersTest {
                 .andExpect(jsonPath("$[0].role").doesNotExist())
                 .andExpect(jsonPath("$[0].fcmToken").doesNotExist())
                 .andExpect(jsonPath("$[0].passwordHash").doesNotExist());
+    }
+
+    // Usuario con un pedido de médico cargado, en el estado indicado
+    private User withDoctorRequest(User user, User.DoctorRequestStatus status) {
+        user.setDoctorSpecialty("Cardiología");
+        user.setDoctorLicenseType(User.LicenseType.PROVINCIAL);
+        user.setDoctorLicenseNumber("MP-1234");
+        user.setDoctorLicenseProvince("Córdoba");
+        user.setDoctorRequestStatus(status);
+        user.setDoctorRequestedAt(LocalDateTime.of(2026, 9, 15, 10, 30));
+        return user;
+    }
+
+    @Test
+    void doctorRequestAnswers204AndPassesThePrincipalAndOnlyTheDtoFields() throws Exception {
+        mockMvc.perform(put("/users/me/doctor-request").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"specialty\":\"Cardiología\",\"licenseType\":\"PROVINCIAL\","
+                                + "\"licenseNumber\":\"MP-1234\",\"licenseProvince\":\"Córdoba\","
+                                + "\"id\":\"" + UUID.randomUUID() + "\",\"role\":\"DOCTOR\","
+                                + "\"status\":\"APPROVED\",\"requestedAt\":\"2020-01-01T00:00:00\"}"))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        ArgumentCaptor<DoctorApplicationRequestDTO> captor = ArgumentCaptor.forClass(DoctorApplicationRequestDTO.class);
+        verify(userService).requestDoctor(eq(principal), captor.capture());
+        // El DTO no tiene dónde recibir id, rol, estado ni fecha
+        assertThat(captor.getValue()).usingRecursiveComparison().isEqualTo(new DoctorApplicationRequestDTO(
+                "Cardiología", User.LicenseType.PROVINCIAL, "MP-1234", "Córdoba"));
+    }
+
+    @Test
+    void listDoctorsShowsTheLicenseOfApprovedDoctorsOnly() throws Exception {
+        User approved = withDoctorRequest(user(), User.DoctorRequestStatus.APPROVED);
+        User pending = withDoctorRequest(user(), User.DoctorRequestStatus.PENDING);
+        User old = user();
+        when(userService.findDoctors()).thenReturn(List.of(approved, pending, old));
+
+        ResultActions result = mockMvc.perform(get("/users").param("role", "DOCTOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].specialty").value("Cardiología"))
+                .andExpect(jsonPath("$[0].licenseType").value("PROVINCIAL"))
+                .andExpect(jsonPath("$[0].licenseNumber").value("MP-1234"))
+                .andExpect(jsonPath("$[0].licenseProvince").value("Córdoba"));
+        for (int i = 1; i <= 2; i++) {
+            result.andExpect(jsonPath("$[" + i + "].name").value("Ana"))
+                    .andExpect(jsonPath("$[" + i + "].specialty").value(nullValue()))
+                    .andExpect(jsonPath("$[" + i + "].licenseType").value(nullValue()))
+                    .andExpect(jsonPath("$[" + i + "].licenseNumber").value(nullValue()))
+                    .andExpect(jsonPath("$[" + i + "].licenseProvince").value(nullValue()));
+        }
+    }
+
+    @Test
+    void ownProfileIncludesTheDoctorRequest() throws Exception {
+        User me = withDoctorRequest(user(), User.DoctorRequestStatus.PENDING);
+        me.setId(principal.id());
+        me.setRole(User.Role.PATIENT);
+        when(userService.findVisible(principal, me.getId())).thenReturn(me);
+
+        mockMvc.perform(get("/users/" + me.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.doctorRequest.status").value("PENDING"))
+                .andExpect(jsonPath("$.doctorRequest.specialty").value("Cardiología"))
+                .andExpect(jsonPath("$.doctorRequest.licenseType").value("PROVINCIAL"))
+                .andExpect(jsonPath("$.doctorRequest.licenseNumber").value("MP-1234"))
+                .andExpect(jsonPath("$.doctorRequest.licenseProvince").value("Córdoba"))
+                .andExpect(jsonPath("$.doctorRequest.requestedAt").value("2026-09-15T10:30:00"));
     }
 
     @Test
