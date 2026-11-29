@@ -8,11 +8,16 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
-// Limita los intentos de login fallidos (CU-02, flujo 2b). Vive en memoria:
-// alcanza mientras haya una sola instancia y se reinicia con la app; si se
-// escala a varias instancias habrá que moverlo a un almacén compartido.
+// Limitador en memoria, con dos formas de contar: fallos (ensureNotLocked /
+// recordFailure, tope y bloqueo fijos; nació para el login, CU-02 flujo 2b) y
+// pedidos (registerRequest, tope y ventana que pasa quien llama). Alcanza
+// mientras haya una sola instancia y se reinicia con la app; si se escala a
+// varias instancias habrá que moverlo a un almacén compartido.
 @Service
 @RequiredArgsConstructor
 public class LoginAttemptService {
@@ -25,8 +30,15 @@ public class LoginAttemptService {
     private record Attempts(int failures, Instant lastFailureAt, Instant lockedUntil) {
     }
 
+    // Pedidos aceptados que siguen dentro de la ventana. Inmutable: cada cambio
+    // crea otro registro, así la limpieza no borra uno que se acaba de actualizar
+    private record Requests(List<Instant> acceptedAt, Instant expiresAt) {
+    }
+
     private final Clock clock;
     private final ConcurrentHashMap<String, Attempts> attempts = new ConcurrentHashMap<>();
+    // Mapa aparte: una clave contada por pedidos nunca se mezcla con una de fallos
+    private final ConcurrentHashMap<String, Requests> requests = new ConcurrentHashMap<>();
 
     // Corta con 429 si la clave (email o IP) está bloqueada
     public void ensureNotLocked(String key) {
@@ -53,6 +65,38 @@ public class LoginAttemptService {
 
     public void recordSuccess(String key) {
         attempts.remove(key);
+    }
+
+    // Cuenta este pedido y corta con 429 y el mensaje dado si la clave ya tiene
+    // maxRequests dentro de la ventana (deslizante). Controlar y contar es un solo
+    // paso atómico por clave. Los pedidos rechazados no se cuentan, así que
+    // insistir no alarga el bloqueo. Cada uso necesita su propio prefijo de clave.
+    public void registerRequest(String key, int maxRequests, Duration window, String blockedMessage) {
+        if (maxRequests < 1 || !window.isPositive()) {
+            throw new IllegalArgumentException("El tope y la ventana deben ser positivos");
+        }
+        if (requests.size() > PURGE_THRESHOLD) {
+            Instant purgeAt = clock.instant();
+            requests.values().removeIf(r -> !r.expiresAt().isAfter(purgeAt));
+        }
+        AtomicBoolean accepted = new AtomicBoolean();
+        requests.compute(key, (k, current) -> {
+            Instant now = clock.instant();
+            List<Instant> recent = new ArrayList<>();
+            if (current != null) {
+                current.acceptedAt().stream()
+                        .filter(at -> at.plus(window).isAfter(now))
+                        .forEach(recent::add);
+            }
+            if (recent.size() < maxRequests) {
+                recent.add(now);
+                accepted.set(true);
+            }
+            return new Requests(List.copyOf(recent), recent.getLast().plus(window));
+        });
+        if (!accepted.get()) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, blockedMessage);
+        }
     }
 
     private boolean isStale(Attempts a, Instant now) {

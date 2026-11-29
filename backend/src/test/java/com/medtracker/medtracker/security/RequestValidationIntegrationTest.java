@@ -14,7 +14,6 @@ import com.medtracker.medtracker.controller.ReminderController;
 import com.medtracker.medtracker.controller.TreatmentController;
 import com.medtracker.medtracker.controller.UserController;
 import com.medtracker.medtracker.model.CaregiverLink;
-import com.medtracker.medtracker.model.CaregiverLinkId;
 import com.medtracker.medtracker.model.Dose;
 import com.medtracker.medtracker.model.MedicalAppointment;
 import com.medtracker.medtracker.model.MedicalHistory;
@@ -161,6 +160,11 @@ class RequestValidationIntegrationTest {
         @Bean
         CaregiverLinkRepository caregiverLinkRepository() {
             return Mockito.mock(CaregiverLinkRepository.class);
+        }
+
+        @Bean
+        com.medtracker.medtracker.repository.CaregiverRequestRepository caregiverRequestRepository() {
+            return Mockito.mock(com.medtracker.medtracker.repository.CaregiverRequestRepository.class);
         }
 
         @Bean
@@ -1270,46 +1274,6 @@ class RequestValidationIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message")
                         .value("El usuario indicado no existe o no tiene el rol requerido (PATIENT)"));
-    }
-
-    // --------------------------------------------------------------------- vínculos
-
-    private String linkBody(User who) {
-        return "{\"caregiver\":{\"id\":\"" + who.getId() + "\"},\"patient\":{\"id\":\"" + b.getId() + "\"}}";
-    }
-
-    @Test
-    void linkRegisterKeepsTheShapeAndNamesMissingFields() throws Exception {
-        mockMvc.perform(as(b, json(post("/caregiver-links/register"),
-                        linkBody(caregiver).replace("}}", "},\"deletedAt\":\"2020-01-01T00:00:00\"}"))))
-                .andExpect(status().isCreated());
-
-        ArgumentCaptor<CaregiverLink> saved = ArgumentCaptor.forClass(CaregiverLink.class);
-        verify(caregiverLinkRepository).save(saved.capture());
-        assertThat(saved.getValue().getDeletedAt()).isNull();
-
-        assertInvalid(mockMvc.perform(as(b, json(post("/caregiver-links/register"), "{}"))),
-                "/caregiver-links/register", "Campos inválidos: caregiver, patient");
-        assertInvalid(mockMvc.perform(as(b, json(post("/caregiver-links/register"),
-                        "{\"caregiver\":{},\"patient\":{}}"))),
-                "/caregiver-links/register", "Campos inválidos: caregiver.id, patient.id");
-    }
-
-    @Test
-    void linkRegisterKeepsTheBusinessMessages() throws Exception {
-        mockMvc.perform(as(b, json(post("/caregiver-links/register"), linkBody(doctor))))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("El cuidador debe ser un usuario existente con rol CAREGIVER"));
-        mockMvc.perform(as(a, json(post("/caregiver-links/register"), linkBody(caregiver))))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.message").value("Solo el paciente puede crear un vínculo sobre sí mismo"));
-
-        CaregiverLink existing = CaregiverLink.builder().caregiver(caregiver).patient(b).build();
-        when(caregiverLinkRepository.findById(new CaregiverLinkId(caregiver.getId(), b.getId())))
-                .thenReturn(Optional.of(existing));
-        mockMvc.perform(as(b, json(post("/caregiver-links/register"), linkBody(caregiver))))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message").value("El cuidador ya está vinculado a ese paciente"));
     }
 
     // ----------------------------------------------------------------- medicamentos

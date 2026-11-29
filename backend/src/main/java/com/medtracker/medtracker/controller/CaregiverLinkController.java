@@ -1,12 +1,8 @@
 package com.medtracker.medtracker.controller;
 
-import com.medtracker.medtracker.dto.CaregiverLinkCreateRequestDTO;
 import com.medtracker.medtracker.dto.CaregiverLinkDTO;
-import com.medtracker.medtracker.model.CaregiverLink;
 import com.medtracker.medtracker.security.AuthenticatedUser;
 import com.medtracker.medtracker.service.CaregiverLinkService;
-import jakarta.validation.Valid;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -23,14 +19,6 @@ public class CaregiverLinkController {
 
     public CaregiverLinkController(CaregiverLinkService caregiverLinkService) {
         this.caregiverLinkService = caregiverLinkService;
-    }
-
-    // Registrar un nuevo enlace caregiver-paciente (lo crea el paciente sobre sí mismo)
-    @PostMapping("/register")
-    public ResponseEntity<CaregiverLinkDTO> register(@AuthenticationPrincipal AuthenticatedUser principal,
-                                                     @Valid @RequestBody CaregiverLinkCreateRequestDTO request) {
-        CaregiverLink created = caregiverLinkService.register(principal, request.toEntity());
-        return ResponseEntity.status(HttpStatus.CREATED).body(new CaregiverLinkDTO(created));
     }
 
     // Buscar enlace por su clave compuesta (caregiverId + patientId)

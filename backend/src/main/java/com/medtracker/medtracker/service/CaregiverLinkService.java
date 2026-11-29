@@ -4,11 +4,11 @@ import com.medtracker.medtracker.model.CaregiverLink;
 import com.medtracker.medtracker.model.CaregiverLinkId;
 import com.medtracker.medtracker.model.User;
 import com.medtracker.medtracker.repository.CaregiverLinkRepository;
+import com.medtracker.medtracker.repository.CaregiverRequestRepository;
 import com.medtracker.medtracker.security.AuthenticatedUser;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -21,46 +21,31 @@ import java.util.UUID;
 public class CaregiverLinkService {
 
     private final CaregiverLinkRepository caregiverLinkRepository;
-    private final UserService userService;
+    private final CaregiverRequestRepository caregiverRequestRepository;
     private final AccessPolicy accessPolicy;
     private final Clock clock;
 
-    // Registrar un nuevo enlace caregiver-paciente. Solo lo crea el propio
-    // paciente sobre sí mismo (403 si no). La clave compuesta se arma
-    // explícitamente: @MapsId copia los ids de caregiver y patient dentro de
-    // ella, pero necesita que la instancia exista.
-    public CaregiverLink register(AuthenticatedUser principal, CaregiverLink link) {
-        if (link.getPatient() == null || link.getPatient().getId() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Falta el paciente del vínculo");
-        }
-        if (!principal.id().equals(link.getPatient().getId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "Solo el paciente puede crear un vínculo sobre sí mismo");
-        }
-        User patient = userService.getWithRole(link.getPatient(), User.Role.PATIENT);
-        User caregiver = (link.getCaregiver() == null || link.getCaregiver().getId() == null
-                ? Optional.<User>empty() : userService.findById(link.getCaregiver().getId()))
-                .filter(candidate -> candidate.getDeletedAt() == null
-                        && candidate.getRole() == User.Role.CAREGIVER)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "El cuidador debe ser un usuario existente con rol CAREGIVER"));
-        link.setCaregiver(caregiver);
-        link.setPatient(patient);
+    // Crea el vínculo, o reactiva el que estaba dado de baja; si ya está activo
+    // lo devuelve sin tocarlo. No valida roles ni autoriza: eso es de quien llama.
+    // La clave compuesta se arma explícitamente: @MapsId copia los ids de
+    // caregiver y patient dentro de ella, pero necesita que la instancia exista.
+    public CaregiverLink createOrReactivate(User caregiver, User patient) {
         CaregiverLinkId id = new CaregiverLinkId(caregiver.getId(), patient.getId());
         Optional<CaregiverLink> existing = caregiverLinkRepository.findById(id);
         if (existing.isPresent()) {
             CaregiverLink current = existing.get();
             if (current.getDeletedAt() == null) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "El cuidador ya está vinculado a ese paciente");
+                return current;
             }
             // Vínculo dado de baja: se reactiva en vez de insertar uno nuevo
             current.setDeletedAt(null);
             return caregiverLinkRepository.save(current);
         }
-        link.setId(id);
-        link.setDeletedAt(null);
-        return caregiverLinkRepository.save(link);
+        return caregiverLinkRepository.save(CaregiverLink.builder()
+                .id(id)
+                .caregiver(caregiver)
+                .patient(patient)
+                .build());
     }
 
     // Buscar enlace por su clave compuesta (404 si no existe, está dado de
@@ -95,10 +80,18 @@ public class CaregiverLinkService {
                 .toList();
     }
 
-    // Baja lógica del vínculo: la puede pedir el paciente o el cuidador involucrado
+    // Baja lógica del vínculo: la puede pedir el paciente o el cuidador involucrado.
+    // En la misma transacción da de baja la solicitud pendiente del par, para que no
+    // quede una que permita volver a vincularse sin un envío nuevo. Primero la
+    // solicitud y después el vínculo: el mismo orden de bloqueo que al aceptar.
+    @Transactional
     public void delete(AuthenticatedUser principal, UUID caregiverId, UUID patientId) {
         CaregiverLink link = accessPolicy.requireLink(principal, caregiverId, patientId);
-        link.setDeletedAt(LocalDateTime.now(clock));
+        LocalDateTime now = LocalDateTime.now(clock);
+        caregiverRequestRepository.cancelIfPending(caregiverId, patientId, now);
+        // El UPDATE vacía el contexto de persistencia: link queda desprendido y save lo
+        // fusiona. Se modifica recién acá para que no se escriba antes que la solicitud.
+        link.setDeletedAt(now);
         caregiverLinkRepository.save(link);
     }
 

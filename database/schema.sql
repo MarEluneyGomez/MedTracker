@@ -160,6 +160,29 @@ CREATE TABLE caregiver_link (
     PRIMARY KEY (caregiver_id, patient_id)
 );
 
+-- Solicitud de vinculo que un paciente le manda a un tutor. No da acceso a
+-- datos: el acceso sale solo de caregiver_link. Una sola fila por par, que se
+-- reutiliza en cada nuevo envio.
+CREATE TABLE caregiver_request (
+    caregiver_id UUID NOT NULL REFERENCES "user"(id),
+    patient_id UUID NOT NULL REFERENCES "user"(id),
+    status VARCHAR(20) NOT NULL,
+    requested_at TIMESTAMP NOT NULL,
+    responded_at TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT now(),
+    updated_at TIMESTAMP NOT NULL DEFAULT now(),
+    deleted_at TIMESTAMP,
+    PRIMARY KEY (caregiver_id, patient_id),
+    CONSTRAINT caregiver_request_status_check
+        CHECK (status IN ('PENDING', 'ACCEPTED', 'REJECTED')),
+    CONSTRAINT caregiver_request_distinct_users_check
+        CHECK (caregiver_id <> patient_id)
+);
+
+-- La clave primaria empieza por caregiver_id: las busquedas por paciente
+-- necesitan su propio indice.
+CREATE INDEX caregiver_request_patient_id_idx ON caregiver_request (patient_id);
+
 CREATE TABLE medical_appointment (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     patient_id UUID NOT NULL REFERENCES "user"(id),
