@@ -1,4 +1,4 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors } from '../theme/colors';
 
 type AppButtonProps = {
@@ -6,6 +6,7 @@ type AppButtonProps = {
   onPress: () => void;
   loading?: boolean;
   variant?: 'primary' | 'danger';
+  hasNotice?: boolean;
 };
 
 export default function AppButton({
@@ -13,11 +14,13 @@ export default function AppButton({
   onPress,
   loading,
   variant = 'primary',
+  hasNotice = false,
 }: AppButtonProps) {
   return (
     <Pressable
       onPress={onPress}
       disabled={loading}
+      accessibilityLabel={hasNotice ? `${title}, tenés un aviso` : undefined}
       style={({ pressed }) => [
         styles.button,
         variant === 'danger' && styles.danger,
@@ -30,9 +33,12 @@ export default function AppButton({
       ) : (
         <Text style={styles.text}>{title}</Text>
       )}
+      {hasNotice ? <View style={styles.noticeDot} /> : null}
     </Pressable>
   );
 }
+
+const NOTICE_DOT_SIZE = 16;
 
 const styles = StyleSheet.create({
   button: {
@@ -55,5 +61,16 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: 0.6,
+  },
+  noticeDot: {
+    position: 'absolute',
+    top: -NOTICE_DOT_SIZE / 3,
+    right: -NOTICE_DOT_SIZE / 3,
+    width: NOTICE_DOT_SIZE,
+    height: NOTICE_DOT_SIZE,
+    borderRadius: NOTICE_DOT_SIZE / 2,
+    borderWidth: 2,
+    borderColor: colors.surface,
+    backgroundColor: colors.error,
   },
 });

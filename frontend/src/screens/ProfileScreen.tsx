@@ -5,6 +5,7 @@ import type { ProfileStackParamList } from '../navigation/types';
 import AppButton from '../components/AppButton';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
+import { useDoctorRequestNotice } from '../context/DoctorRequestNoticeContext';
 import { colors } from '../theme/colors';
 import { UserRole } from '../types/api';
 
@@ -16,6 +17,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
 
 export default function ProfileScreen() {
   const { user, signOut } = useAuth();
+  const { hasRejectionNotice } = useDoctorRequestNotice();
   const navigation = useNavigation<NativeStackNavigationProp<ProfileStackParamList>>();
 
   if (!user) {
@@ -43,6 +45,7 @@ export default function ProfileScreen() {
             <AppButton
               title="Quiero ser médico"
               onPress={() => navigation.navigate('DoctorRequest')}
+              hasNotice={hasRejectionNotice}
             />
           ) : null}
           <AppButton title="Cerrar sesión" onPress={signOut} />

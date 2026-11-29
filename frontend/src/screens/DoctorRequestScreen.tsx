@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useState, type ComponentProps } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import AppButton from '../components/AppButton';
 import DoctorRequestFields from '../components/DoctorRequestFields';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
+import { useDoctorRequestNotice } from '../context/DoctorRequestNoticeContext';
 import { ApiError } from '../services/api';
 import { requestDoctor } from '../services/users';
 import { colors, type ColorName } from '../theme/colors';
@@ -69,6 +70,7 @@ function RequestStatusBanner({ status }: { status: DoctorRequestStatus }) {
 
 export default function DoctorRequestScreen() {
   const { user, reloadUser } = useAuth();
+  const { hasRejectionNotice, markRejectionSeen } = useDoctorRequestNotice();
   const [isEditing, setIsEditing] = useState(false);
   const [form, setForm] = useState(EMPTY_DOCTOR_REQUEST_FORM);
   const [fieldErrors, setFieldErrors] = useState<DoctorRequestErrors>({});
@@ -80,6 +82,12 @@ export default function DoctorRequestScreen() {
       reloadUser().catch(() => undefined);
     }, [reloadUser]),
   );
+
+  useEffect(() => {
+    if (hasRejectionNotice) {
+      markRejectionSeen();
+    }
+  }, [hasRejectionNotice, markRejectionSeen]);
 
   if (!user || user.role !== 'PATIENT') {
     return null;

@@ -5,6 +5,10 @@ import AppointmentsStack from './AppointmentsStack';
 import ProfileStack from './ProfileStack';
 import TodayScreen from '../screens/TodayScreen';
 import { colors } from '../theme/colors';
+import {
+  DoctorRequestNoticeProvider,
+  useDoctorRequestNotice,
+} from '../context/DoctorRequestNoticeContext';
 import TreatmentsStack from './TreatmentsStack';
 import { useDoseNotificationsSync } from '../hooks/useDoseNotificationsSync';
 import { useOpenTodayOnNotificationTap } from '../hooks/useOpenTodayOnNotificationTap';
@@ -13,9 +17,18 @@ import { usePushTokenRegistration } from '../hooks/usePushTokenRegistration';
 const Tab = createBottomTabNavigator();
 
 export default function PatientTabs() {
+  return (
+    <DoctorRequestNoticeProvider>
+      <PatientTabNavigator />
+    </DoctorRequestNoticeProvider>
+  );
+}
+
+function PatientTabNavigator() {
   useDoseNotificationsSync();
   useOpenTodayOnNotificationTap();
   usePushTokenRegistration();
+  const { hasRejectionNotice } = useDoctorRequestNotice();
   return (
     <Tab.Navigator
       screenOptions={{
@@ -73,6 +86,8 @@ export default function PatientTabs() {
         component={ProfileStack}
         options={{
           title: 'Perfil',
+          tabBarBadge: hasRejectionNotice ? 1 : undefined,
+          tabBarAccessibilityLabel: hasRejectionNotice ? 'Perfil, tenés un aviso' : undefined,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="person-outline" color={color} size={size} />
           ),

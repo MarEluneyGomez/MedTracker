@@ -16,7 +16,7 @@ Al abrir la app sin sesión se ve la pantalla de bienvenida, con las opciones de
 
 Las dos pantallas usan el backend real, así que necesitan el backend corriendo (ver [Conexión con el backend](#conexión-con-el-backend)).
 
-- **Registro** (`POST /users/register`): pide nombre, email, contraseña (con su repetición) y rol, y valida los datos antes de enviarlos. La contraseña sigue la misma regla que el backend: entre 8 y 72 caracteres, con al menos una letra y un número. El registro no devuelve token, así que después la app inicia sesión sola con los mismos datos.
+- **Registro** (`POST /users/register`): pide nombre, email, contraseña (con su repetición) y rol, y valida los datos antes de enviarlos. La contraseña sigue la misma regla que el backend: entre 8 y 72 caracteres, con al menos una letra y un número. El registro no devuelve token, así que después la app inicia sesión sola con los mismos datos. Quien elige "Médico" completa además su matrícula y la cuenta se crea como paciente con el pedido ya enviado (ver [Pedido para ser médico](#pedido-para-ser-médico)).
 - **Inicio de sesión** (`POST /auth/login`): el backend devuelve un token de acceso (JWT, 24 horas) y uno de renovación (48 horas sin uso), junto con el usuario. Después de 5 intentos fallidos con el mismo email, lo bloquea por 15 minutos.
 - **Cerrar sesión** (`POST /auth/logout`): además de borrar la sesión del dispositivo, anula el token de renovación en el servidor.
 
@@ -35,6 +35,19 @@ Mientras la app corre en modo desarrollo, la pantalla de inicio de sesión muest
 La sesión (usuario y tokens) se guarda cifrada en el dispositivo (`expo-secure-store`), así que se mantiene al cerrar y volver a abrir la app.
 
 **Eliminar la cuenta** (paciente y cuidador): desde Perfil, el enlace "Eliminar mi cuenta" (texto chico al pie, lejos de "Cerrar sesión", para que una persona mayor no lo toque sin querer ni lo confunda con salir de la app) abre una pantalla que explica qué se pierde y pide la contraseña actual, con una última confirmación (`POST /users/me/deactivate`). Es irreversible: el backend cancela las citas (también las pasadas), quita los vínculos con cuidadores, revoca todas las sesiones y no libera el email; los tratamientos, las tomas y el historial médico se conservan. Si sale bien, la app cierra la sesión local (borra los datos guardados y cancela las notificaciones) y vuelve a la bienvenida. Una contraseña incorrecta (403) o demasiados intentos (429) muestran el mensaje del backend sin cerrar la sesión. El médico no ve la opción: lo da de baja un operador, igual que el alta.
+
+## Pedido para ser médico
+
+El backend no deja registrarse como médico: un paciente pide serlo con su especialidad y matrícula (`PUT /users/me/doctor-request`) y un operador la verifica y aprueba o rechaza por SQL (ver [Alta de médicos](../README.md#alta-de-médicos)). Se puede pedir de dos maneras:
+
+- **En el registro:** al elegir "Médico" aparece el formulario de matrícula. La app crea la cuenta como paciente, inicia sesión y envía el pedido. Si la cuenta se crea pero el pedido no se puede enviar, la persona entra igual y se le avisa que puede reenviarlo desde Perfil.
+- **Desde Perfil > "Quiero ser médico"** (solo pacientes).
+
+El formulario pide especialidad, tipo de matrícula (nacional o provincial), la provincia si es provincial (de una lista de 24 con buscador, sin tildes ni mayúsculas) y el número dos veces. Valida lo mismo que el backend antes de enviar y muestra un resumen para confirmar los datos.
+
+La pantalla muestra el estado del pedido, que viene en el perfil propio (`GET /users/{id}`): en revisión (se pueden corregir los datos, y el pedido se vuelve a revisar con los nuevos) o rechazado (se puede corregir y reenviar). Cuando un pedido pasa a rechazado aparece un aviso en la pestaña Perfil y en el botón "Quiero ser médico", que se va al abrir la pantalla; el teléfono recuerda qué rechazo ya se vio.
+
+**Cambio de rol:** la app vuelve a pedir el perfil al abrirse, al volver a primer plano y al entrar a la pantalla. Como el rol viaja en el token, si cambió renueva la sesión para obtener uno nuevo, y la app pasa sola a las pestañas de médico.
 
 ## Tratamientos
 
@@ -155,7 +168,7 @@ frontend/
 ├── assets/                 # Íconos de la app y de las notificaciones
 │   └── sounds/             # Sonido de las notificaciones (recordatorio.wav)
 ├── src/
-│   ├── screens/            # Pantallas (bienvenida, login, registro, hoy, tratamientos y su formulario, horarios y su formulario, historial, citas y su formulario, historial médico y su formulario, pacientes del médico y del cuidador, cuidadores del paciente, pestañas de cada rol, perfil y baja de la cuenta)
+│   ├── screens/            # Pantallas (bienvenida, login, registro, hoy, tratamientos y su formulario, horarios y su formulario, historial, citas y su formulario, historial médico y su formulario, pacientes del médico y del cuidador, cuidadores del paciente, pedido para ser médico, pestañas de cada rol, perfil y baja de la cuenta)
 │   ├── components/         # Componentes reutilizables
 │   │   ├── AppButton, Screen, TextField, Logo
 │   │   ├── EmptyState # Mensaje centrado con ícono cuando una lista está vacía
@@ -167,9 +180,10 @@ frontend/
 │   │   ├── DoseStatusLabel # Estado de una toma con ícono y texto (Hoy e Historial)
 │   │   ├── AppointmentCard # Una cita con el médico o el paciente, su estado y acciones
 │   │   ├── DoctorPicker # Buscador de médicos para agendar una cita
+│   │   ├── DoctorRequestFields, ProvincePicker # Formulario de matrícula y desplegable de provincias con buscador
 │   │   └── OfflineBanner # Aviso de que se muestran datos guardados (dentro de Screen)
 │   ├── navigation/         # RootNavigator, pestañas de cada rol, TreatmentsStack, AppointmentsStack, ProfileStack, DoctorPatientsStack, CaregiverStack y las pestañas del paciente elegido (CaregiverPatientTabs), headerOptions y lista de pantallas (types.ts)
-│   ├── context/            # AuthContext (sesión) y ActivePatientContext (de qué paciente son los datos)
+│   ├── context/            # AuthContext (sesión), ActivePatientContext (de qué paciente son los datos) y DoctorRequestNoticeContext (aviso de pedido de médico rechazado)
 │   ├── hooks/
 │   │   ├── useDoseNotificationsSync.ts # Recalcula las notificaciones al entrar y al volver a primer plano
 │   │   ├── useFlashScrollIndicators.ts # Muestra la barra de scroll al abrir una lista en iOS
@@ -191,7 +205,8 @@ frontend/
 │   │   ├── caregiverLinks.ts # Vínculos cuidador-paciente: listar de cada lado y quitar
 │   │   ├── medicalHistory.ts # Historial médico: ver y cargar registros
 │   │   ├── medications.ts  # Catálogo de medicamentos
-│   │   ├── users.ts        # Perfil reducido de otro usuario (nombre y email)
+│   │   ├── users.ts        # Perfil propio, perfil reducido de otro usuario y pedido para ser médico
+│   │   ├── doctorRequestNotice.ts # Qué rechazo del pedido de médico ya se vio
 │   │   ├── reminders.ts    # Recordatorios y sincronización de horarios
 │   │   └── treatments.ts   # Tratamientos: alta, edición, completar y baja
 │   ├── types/              # Tipos de los DTOs del backend
@@ -202,6 +217,7 @@ frontend/
 │       ├── adherence.ts    # Período, porcentaje de adherencia (RN-05) y agrupación por día
 │       ├── appointments.ts # Citas próximas y anteriores
 │       ├── dates.ts        # Conversión y formato de fechas y horas, nombres de días y meses
+│       ├── doctorRequest.ts # Provincias, validación y formato de la matrícula
 │       ├── doseDetails.ts  # Medicamento y dosis de cada toma, a partir de su recordatorio
 │       ├── dosage.ts       # Formato y lectura de la dosis
 │       ├── frequency.ts    # Formato y lectura de la frecuencia
