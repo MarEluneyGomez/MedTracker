@@ -54,6 +54,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -67,6 +68,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
@@ -77,6 +81,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -909,7 +914,7 @@ class AuthorizationIntegrationTest {
     // ---------------------------------------------------------------- usuarios
 
     @Test
-    void doctorListingShowsOnlyIdAndNameToAnyAuthenticatedUser() throws Exception {
+    void doctorListingShowsNoEmailNorDeviceTokenToAnyAuthenticatedUser() throws Exception {
         when(userRepository.findByRoleAndDeletedAtIsNull(User.Role.DOCTOR)).thenReturn(List.of(doctor, otherDoctor));
 
         mockMvc.perform(as(b, get("/users").param("role", "DOCTOR")))
@@ -918,6 +923,120 @@ class AuthorizationIntegrationTest {
                 .andExpect(jsonPath("$[0].name").value("Medico asignado"))
                 .andExpect(jsonPath("$[0].email").doesNotExist())
                 .andExpect(jsonPath("$[0].fcmToken").doesNotExist());
+    }
+
+    // ---------------------------------------------------------------- pedido de médico
+
+    private static final String NOT_A_PATIENT = "Solo un paciente puede pedir ser médico";
+    private static final String DOCTOR_REQUEST_BODY =
+            "{\"specialty\":\"Cardiología\",\"licenseType\":\"NATIONAL\",\"licenseNumber\":\"MN-1\"}";
+
+    // Carga un pedido de médico en el usuario, en el estado indicado
+    private static void withDoctorRequest(User user, User.DoctorRequestStatus status, String licenseNumber) {
+        user.setDoctorSpecialty("Cardiología");
+        user.setDoctorLicenseType(User.LicenseType.NATIONAL);
+        user.setDoctorLicenseNumber(licenseNumber);
+        user.setDoctorRequestStatus(status);
+        user.setDoctorRequestedAt(LocalDateTime.of(2026, 9, 15, 10, 30));
+    }
+
+    private void verifyNoDoctorRequestSaved() {
+        verify(userRepository, never())
+                .updateDoctorRequestIfPatient(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    // Una respuesta sobre usuarios no trae el objeto del pedido, ni su estado, ni su fecha
+    private static void assertNoRequestInternals(ResultActions result) throws Exception {
+        for (String hidden : new String[] {"doctorRequest", "\"status\"", "requestedAt", "RequestStatus",
+                "RequestedAt", "PENDING", "APPROVED", "REJECTED", "2026-09-15"}) {
+            result.andExpect(content().string(not(containsString(hidden))));
+        }
+    }
+
+    @Test
+    void aCaregiverOrADoctorRequestingToBeADoctorGets403() throws Exception {
+        for (User who : List.of(caregiver, doctor)) {
+            mockMvc.perform(as(who, json(put("/users/me/doctor-request"), DOCTOR_REQUEST_BODY)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(status().reason(NOT_A_PATIENT));
+        }
+        verifyNoDoctorRequestSaved();
+    }
+
+    @Test
+    void theDoctorRequestRoleIsReadFromTheDatabaseNotFromTheToken() throws Exception {
+        // El token se firma con PATIENT y después la fila pasa a DOCTOR
+        MockHttpServletRequestBuilder request = as(a, json(put("/users/me/doctor-request"), DOCTOR_REQUEST_BODY));
+        a.setRole(User.Role.DOCTOR);
+
+        mockMvc.perform(request)
+                .andExpect(status().isForbidden())
+                .andExpect(status().reason(NOT_A_PATIENT));
+        verifyNoDoctorRequestSaved();
+    }
+
+    @Test
+    void aDeactivatedUsersTokenCannotRequestToBeADoctor() throws Exception {
+        // Lo normal: el filtro ya rechaza el token de un usuario dado de baja
+        when(userRepository.existsByIdAndDeletedAtIsNull(a.getId())).thenReturn(false);
+        mockMvc.perform(as(a, json(put("/users/me/doctor-request"), DOCTOR_REQUEST_BODY)))
+                .andExpect(status().isUnauthorized());
+
+        // Baja justo después del filtro: la rechaza el service
+        a.setDeletedAt(LocalDateTime.of(2026, 10, 1, 0, 0));
+        when(userRepository.existsByIdAndDeletedAtIsNull(a.getId())).thenReturn(true);
+        mockMvc.perform(as(a, json(put("/users/me/doctor-request"), DOCTOR_REQUEST_BODY)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(status().reason("Sesión inválida o vencida. Iniciá sesión de nuevo"));
+        verifyNoDoctorRequestSaved();
+    }
+
+    @Test
+    void aPatientSeesTheLicenseOfApprovedDoctorsOnlyAndNothingAboutTheRequest() throws Exception {
+        withDoctorRequest(doctor, User.DoctorRequestStatus.APPROVED, "MN-APROBADA");
+        withDoctorRequest(otherDoctor, User.DoctorRequestStatus.PENDING, "MN-EN-ESPERA");
+        when(userRepository.findByRoleAndDeletedAtIsNull(User.Role.DOCTOR)).thenReturn(List.of(doctor, otherDoctor));
+
+        ResultActions result = mockMvc.perform(as(b, get("/users").param("role", "DOCTOR")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].licenseNumber").value("MN-APROBADA"))
+                .andExpect(jsonPath("$[1].specialty").value(nullValue()))
+                .andExpect(jsonPath("$[1].licenseType").value(nullValue()))
+                .andExpect(jsonPath("$[1].licenseNumber").value(nullValue()))
+                .andExpect(jsonPath("$[1].licenseProvince").value(nullValue()))
+                .andExpect(content().string(not(containsString("MN-EN-ESPERA"))));
+        assertNoRequestInternals(result);
+    }
+
+    @Test
+    void aPatientSeesTheLicenseOfAnApprovedDoctorTheyShareAnAppointmentWith() throws Exception {
+        withDoctorRequest(doctor, User.DoctorRequestStatus.APPROVED, "MN-APROBADA");
+
+        ResultActions result = mockMvc.perform(as(a, get("/users/" + doctor.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.specialty").value("Cardiología"))
+                .andExpect(jsonPath("$.licenseType").value("NATIONAL"))
+                .andExpect(jsonPath("$.licenseNumber").value("MN-APROBADA"))
+                .andExpect(jsonPath("$.licenseProvince").value(nullValue()));
+        assertNoRequestInternals(result);
+    }
+
+    @Test
+    void theReducedProfileOfAPatientWithAPendingRequestShowsNothingAboutIt() throws Exception {
+        withDoctorRequest(a, User.DoctorRequestStatus.PENDING, "MN-EN-ESPERA");
+
+        for (User viewer : List.of(doctor, caregiver)) {
+            ResultActions result = mockMvc.perform(as(viewer, get("/users/" + a.getId())))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.name").value("Paciente A"))
+                    .andExpect(jsonPath("$.specialty").value(nullValue()))
+                    .andExpect(jsonPath("$.licenseType").value(nullValue()))
+                    .andExpect(jsonPath("$.licenseNumber").value(nullValue()))
+                    .andExpect(jsonPath("$.licenseProvince").value(nullValue()))
+                    .andExpect(content().string(not(containsString("MN-EN-ESPERA"))))
+                    .andExpect(content().string(not(containsString("Cardiolog"))));
+            assertNoRequestInternals(result);
+        }
     }
 
     @Test

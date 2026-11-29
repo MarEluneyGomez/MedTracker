@@ -67,6 +67,7 @@ import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -103,6 +104,8 @@ class RequestValidationIntegrationTest {
 
     private static final String SECRET = "secreto-de-prueba-con-al-menos-32-caracteres";
     private static final String STRONG = "Secreto123";
+    // Reloj fijo en el arranque de la clase, para comparar las fechas que guarda el service
+    private static final Instant NOW = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
     @Configuration
     @EnableWebMvc
@@ -117,7 +120,7 @@ class RequestValidationIntegrationTest {
     static class TestConfig {
         @Bean
         Clock clock() {
-            return Clock.systemUTC();
+            return Clock.fixed(NOW, ZoneOffset.UTC);
         }
 
         @Bean
@@ -445,6 +448,116 @@ class RequestValidationIntegrationTest {
         assertThat(b.getRole()).isEqualTo(User.Role.PATIENT);
         verify(userRepository).updateFcmTokenIfActive(eq(a.getId()), eq("token-nuevo"), any());
         verify(userRepository, never()).updateFcmTokenIfActive(eq(b.getId()), any(), any());
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    // ---------------------------------------------------------------- pedido de médico
+
+    private static final String DOCTOR_REQUEST = "/users/me/doctor-request";
+
+    // Body JSON con los campos dados; un valor null se omite
+    private static String doctorRequest(String specialty, String licenseType, String licenseNumber,
+                                        String licenseProvince) {
+        return java.util.stream.Stream.of(
+                        field("specialty", specialty), field("licenseType", licenseType),
+                        field("licenseNumber", licenseNumber), field("licenseProvince", licenseProvince))
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.joining(",", "{", "}"));
+    }
+
+    private static String field(String name, String value) {
+        return value == null ? null : "\"" + name + "\":\"" + value + "\"";
+    }
+
+    private void verifyNoDoctorRequestSaved() {
+        verify(userRepository, never())
+                .updateDoctorRequestIfPatient(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    private void assertInvalidDoctorRequest(String body, String field, String... forbidden) throws Exception {
+        assertInvalid(mockMvc.perform(json(as(a, put(DOCTOR_REQUEST)), body)),
+                DOCTOR_REQUEST, "Campos inválidos: " + field, forbidden);
+    }
+
+    @Test
+    void aDoctorRequestWithoutBearerIs401() throws Exception {
+        mockMvc.perform(json(put(DOCTOR_REQUEST), doctorRequest("Cardiología", "NATIONAL", "MN-1", null)))
+                .andExpect(status().isUnauthorized());
+        verifyNoDoctorRequestSaved();
+    }
+
+    @Test
+    void aDoctorRequestWithAMissingBlankOrTooLongSpecialtyIs400() throws Exception {
+        assertInvalidDoctorRequest(doctorRequest(null, "NATIONAL", "MN-1", null), "specialty");
+        assertInvalidDoctorRequest(doctorRequest("     ", "NATIONAL", "MN-1", null), "specialty");
+        String tooLong = "e".repeat(101);
+        assertInvalidDoctorRequest(doctorRequest(tooLong, "NATIONAL", "MN-1", null), "specialty", tooLong);
+        verifyNoDoctorRequestSaved();
+    }
+
+    // El límite de 20 se mide sobre el valor enviado, antes de quitar los espacios
+    @Test
+    void aDoctorRequestWithABlankOrTooLongLicenseNumberIs400() throws Exception {
+        assertInvalidDoctorRequest(doctorRequest("Cardiología", "NATIONAL", "     ", null), "licenseNumber");
+        String tooLong = "9".repeat(21);
+        assertInvalidDoctorRequest(doctorRequest("Cardiología", "NATIONAL", tooLong, null),
+                "licenseNumber", tooLong);
+        assertInvalidDoctorRequest(doctorRequest("Cardiología", "NATIONAL", " " + "9".repeat(20), null),
+                "licenseNumber", "9".repeat(20));
+        verifyNoDoctorRequestSaved();
+    }
+
+    @Test
+    void aDoctorRequestWithoutLicenseTypeOrWithATooLongProvinceIs400() throws Exception {
+        assertInvalidDoctorRequest(doctorRequest("Cardiología", null, "MN-1", null), "licenseType");
+        String tooLong = "p".repeat(101);
+        assertInvalidDoctorRequest(doctorRequest("Cardiología", "PROVINCIAL", "MP-1", tooLong),
+                "licenseProvince", tooLong);
+        verifyNoDoctorRequestSaved();
+    }
+
+    @Test
+    void aDoctorRequestWithAnUnknownLicenseTypeOrMalformedJsonIs400WithTheGenericMessage() throws Exception {
+        assertInvalid(mockMvc.perform(json(as(a, put(DOCTOR_REQUEST)),
+                        doctorRequest("Cardiología", "FEDERAL", "MN-1", null))),
+                DOCTOR_REQUEST, "El cuerpo de la solicitud no es válido", "FEDERAL");
+        assertInvalid(mockMvc.perform(json(as(a, put(DOCTOR_REQUEST)), "{\"specialty\":\"texto-ilegible")),
+                DOCTOR_REQUEST, "El cuerpo de la solicitud no es válido", "texto-ilegible");
+        verifyNoDoctorRequestSaved();
+    }
+
+    // Un número (o "0") no se toma como la posición dentro del enum
+    @Test
+    void aDoctorRequestWithANumericOrNonTextLicenseTypeIs400WithTheGenericMessage() throws Exception {
+        for (String licenseType : new String[] {"0", "1", "\"0\"", "true", "[\"NATIONAL\"]"}) {
+            assertInvalid(mockMvc.perform(json(as(a, put(DOCTOR_REQUEST)),
+                            "{\"specialty\":\"Cardiología\",\"licenseType\":" + licenseType
+                                    + ",\"licenseNumber\":\"MN-1\"}")),
+                    DOCTOR_REQUEST, "El cuerpo de la solicitud no es válido");
+        }
+        assertInvalidDoctorRequest("{\"specialty\":\"Cardiología\",\"licenseType\":null,"
+                + "\"licenseNumber\":\"MN-1\"}", "licenseType");
+        verifyNoDoctorRequestSaved();
+    }
+
+    // El id, el rol, el estado y la fecha del body se ignoran: salen del token y del servidor
+    @Test
+    void aDoctorRequestIgnoresExtraFieldsAndAnswers204() throws Exception {
+        when(userRepository.updateDoctorRequestIfPatient(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(1);
+
+        mockMvc.perform(json(as(a, put(DOCTOR_REQUEST)),
+                        "{\"specialty\":\"Cardiología\",\"licenseType\":\"NATIONAL\",\"licenseNumber\":\"mn-1\","
+                                + "\"id\":\"" + b.getId() + "\",\"role\":\"DOCTOR\",\"status\":\"APPROVED\","
+                                + "\"requestedAt\":\"2020-01-01T00:00:00\"}"))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        ArgumentCaptor<LocalDateTime> requestedAt = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(userRepository).updateDoctorRequestIfPatient(eq(a.getId()), eq("Cardiología"),
+                eq(User.LicenseType.NATIONAL), eq("MN-1"), org.mockito.ArgumentMatchers.isNull(),
+                eq(User.DoctorRequestStatus.PENDING), requestedAt.capture(), eq(User.Role.PATIENT));
+        assertThat(requestedAt.getValue()).isEqualTo(LocalDateTime.ofInstant(NOW, ZoneOffset.UTC));
         verify(userRepository, never()).save(any(User.class));
     }
 

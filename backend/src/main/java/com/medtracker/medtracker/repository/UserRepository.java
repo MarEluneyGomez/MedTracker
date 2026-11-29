@@ -84,4 +84,26 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update User u set u.fcmToken = :token, u.updatedAt = :now where u.id = :id and u.deletedAt is null")
     int updateFcmTokenIfActive(@Param("id") UUID id, @Param("token") String token, @Param("now") LocalDateTime now);
+
+    // Guarda el pedido de alta como médico solo si el usuario sigue vigente y es
+    // paciente; "now" queda como fecha del pedido y como updatedAt (un UPDATE
+    // masivo no dispara @UpdateTimestamp). User.role es un enum nativo
+    // (user_role): por eso va como parámetro y no como literal, igual que en
+    // DoseRepository. Devuelve las filas afectadas.
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update User u set u.doctorSpecialty = :specialty, u.doctorLicenseType = :licenseType,
+                u.doctorLicenseNumber = :licenseNumber, u.doctorLicenseProvince = :licenseProvince,
+                u.doctorRequestStatus = :status, u.doctorRequestedAt = :now, u.updatedAt = :now
+            where u.id = :id and u.deletedAt is null and u.role = :patient
+            """)
+    int updateDoctorRequestIfPatient(@Param("id") UUID id,
+                                     @Param("specialty") String specialty,
+                                     @Param("licenseType") User.LicenseType licenseType,
+                                     @Param("licenseNumber") String licenseNumber,
+                                     @Param("licenseProvince") String licenseProvince,
+                                     @Param("status") User.DoctorRequestStatus status,
+                                     @Param("now") LocalDateTime now,
+                                     @Param("patient") User.Role patient);
 }
