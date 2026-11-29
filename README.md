@@ -117,7 +117,8 @@ Cada módulo tiene su capa completa: `model` (entidad JPA) → `repository` (JPA
 | `Reminder` | Patrón recurrente de recordatorio asociado a un tratamiento | `/reminders` |
 | `Dose` | Toma real generada a partir de un recordatorio | `/doses` |
 | `Notification` | Notificación enviada a un usuario por el push de respaldo del backend (una por toma) | `/notifications` |
-| `CaregiverLink` | Vínculo entre un tutor y sus pacientes | `/caregiver-links` |
+| `CaregiverLink` | Vínculo aceptado entre un tutor y sus pacientes | `/caregiver-links` |
+| `CaregiverRequest` | Solicitud de vínculo que un paciente le manda a un tutor, y su respuesta | `/caregiver-requests` |
 | `MedicalAppointment` | Cita médica entre paciente y médico | `/medical-appointments` |
 | `MedicalHistory` | Historial médico de un paciente | `/medical-histories` |
 
@@ -145,7 +146,13 @@ Cada módulo tiene su capa completa: `model` (entidad JPA) → `repository` (JPA
 | `PUT /treatments/{id}/reopen` | Reabre un tratamiento completado (`completed=false`), sin límite de tiempo: sirve para deshacer un "completar" por error o para continuar el tratamiento días después. Sin body; responde 200 con el tratamiento. No toca los recordatorios (un recordatorio desactivado a mano sigue desactivado) y genera las dosis de **hoy** que correspondan y que todavía no pasaron (margen de 5 minutos); **no genera dosis de días pasados**, así que el período en que estuvo completado queda sin dosis. Si la `endDate` ya venció se reabre igual (200), pero no se generan dosis hasta **extenderla con `PUT /treatments/{id}`**. 409 si no está completado (también al reabrirlo dos veces); 404 si no existe, tiene baja lógica o no es del usuario ni de un paciente que cuida (el médico tampoco puede). La respuesta incluye `hasActiveReminders`. |
 | `PUT /doses/{id}/confirm`, `PUT /doses/{id}/skip` | 404 si la dosis no existe. 409 si la toma ya no está `PENDING` (RN-03): `skip` sobre una `SKIPPED` o `CONFIRMED` y `confirm` sobre una `CONFIRMED` dan 409 con el mensaje "La toma ya fue confirmada" o "La toma ya fue omitida", según el estado actual de la toma. También 409 "La toma ya cambió de estado" si otro pedido la cambió entre la lectura y la escritura. **Excepción para `confirm`:** una toma `SKIPPED` (omitida a mano o por el job de RN-04) se puede confirmar si fue programada **hoy o ayer** (la misma ventana que `undo`, desde las 00:00 de ayer según `medtracker.timezone`): queda `CONFIRMED`. Fuera de la ventana, 409 "La toma omitida ya no se puede confirmar". **Hora de la toma:** `confirm` acepta un body JSON opcional `{ "confirmedAt": "2026-11-18T08:05:00" }` con la hora real de la toma (pensado para acciones registradas sin conexión y enviadas después). Es una fecha-hora local sin zona con el formato exacto `yyyy-MM-ddTHH:mm:ss` y milisegundos opcionales (`.SSS`); con `Z`, offset, sin segundos u otro formato responde 400 "El cuerpo de la solicitud no es válido". Se toma tal cual y se interpreta en `medtracker.timezone`; en un cambio de horario de verano una hora ambigua no se corrige. Sin body, con `{}` o con `confirmedAt` null se guarda la hora del servidor, como antes. Se acepta una hora anterior a `scheduledAt` y no hay límite hacia atrás. Si es posterior a ahora + 5 minutos responde 400 "La hora de confirmación no puede ser posterior a la hora actual (se admiten hasta 5 minutos de diferencia)"; esa validación corre antes de buscar la toma, así que con una hora futura una toma inexistente también da 400 y no 404. Vale al confirmar una `PENDING` y una `SKIPPED` de hoy o ayer (D1b). Si se manda body hay que enviar `Content-Type: application/json`; un body sin ese tipo responde 415 (antes se ignoraba). Un `confirmedAt` con formato inválido o un JSON mal formado responde 400 "El cuerpo de la solicitud no es válido". `skip` no recibe hora (el body, si lo hay, se ignora). El cambio se aplica con un `UPDATE` condicional por estado (`confirm` acepta `PENDING` o `SKIPPED`; `skip` solo `PENDING`), así que una toma ya `CONFIRMED` nunca se pisa: si dos `confirm` simultáneos intentan cambiarla, uno gana y el otro recibe 409, y un `skip` sobre una toma que ya se confirmó también recibe 409. En cambio, un `confirm` que llega después de un `skip` o de la omisión automática se acepta (D1b); si el `skip` o el job se cruzan con un `confirm` ya en curso, la ventana de hoy o ayer no se vuelve a comprobar al escribir. |
 | `PUT /doses/{id}/undo` | Deshace una toma marcada por error: `CONFIRMED` o `SKIPPED` vuelve a `PENDING` y se limpia `confirmedAt` (sigue limpiándolo igual que antes, aunque la toma se haya confirmado con una hora enviada). Sin body; responde 200 con la toma. **Ventana de deshacer:** solo las tomas programadas **hoy o ayer** (según `medtracker.timezone`, con `scheduledAt` desde las 00:00 de ayer); así no se reescribe la adherencia de períodos anteriores (RN-05). 409 "La toma ya no se puede deshacer" fuera de la ventana; 409 si la toma ya está `PENDING` o si otro pedido la cambió antes; 404 si no existe o no es del usuario ni de un paciente que cuida. **Con el job de RN-04 activo:** si se deshace una toma (`CONFIRMED` u omitida) cuyo `scheduledAt` ya pasó hace más que la ventana (2 h por defecto), vuelve a `PENDING` y el próximo ciclo del job (hasta un intervalo: 5 minutos por defecto) la marca `SKIPPED` otra vez. Para una toma omitida automáticamente, el camino correcto es `PUT /doses/{id}/confirm` directo. |
-| `POST /caregiver-links/register` | Solo lo crea el paciente sobre sí mismo (`patient.id` = usuario del token, si no 403); `caregiver.id` debe ser un usuario existente con rol `CAREGIVER` (si no 400). 409 si el vínculo ya existe y está activo; si estaba dado de baja lógicamente, se reactiva. |
+| `POST /caregiver-requests/caregiver-search` | Body `{email}`. Un `PATIENT` busca un tutor por email exacto. 200 con una lista de 0 o 1 `{id, name}`; 400, 403, 415 o 429. Detalle en [Solicitudes de vínculo](#solicitudes-de-vínculo-tutor-paciente). |
+| `POST /caregiver-requests` | Body `{caregiverId}`. El paciente le manda una solicitud al tutor. 201 con `{caregiverId, patientId, status, requestedAt}`; 400, 403, 409, 415 o 429. |
+| `GET /caregiver-requests/incoming` | Solo `CAREGIVER`: sus solicitudes recibidas `PENDING`, cada una con `{patientId, patientName, requestedAt}`. 200 o 403. |
+| `GET /caregiver-requests/outgoing` | Solo `PATIENT`: sus solicitudes enviadas `PENDING` y `REJECTED`, cada una con `{caregiverId, caregiverName, status, requestedAt, respondedAt}`. 200 o 403. |
+| `PUT /caregiver-requests/{patientId}/accept` | El tutor acepta la solicitud de ese paciente y queda el vínculo. 200 con el vínculo; 400, 403, 404 o 409. |
+| `PUT /caregiver-requests/{patientId}/reject` | El tutor rechaza la solicitud de ese paciente. 204; 400, 403 o 404. |
+| `DELETE /caregiver-requests/{caregiverId}` | El paciente cancela su solicitud pendiente a ese tutor (baja lógica). 204; 400, 403 o 404. |
 | `DELETE /caregiver-links/{caregiverId}/{patientId}` | Baja lógica del vínculo; la puede pedir el paciente o el cuidador involucrado, un tercero recibe 404. 204. Los `GET` solo devuelven vínculos del propio usuario; si la ruta nombra a otro usuario sin vínculo activo con él, 403. |
 | `DELETE /reminders/{id}` | Eliminación lógica (`deleted_at`) y `active=false`: deja de generar dosis. 204. |
 | `GET /reminders`, `GET /reminders/{id}` | Recordatorios vigentes (sin eliminados, de tratamientos y usuarios vigentes) propios y de los pacientes que el usuario cuida. Por id: 404 si no existe, está eliminado, su tratamiento está eliminado o es ajeno (ver [Autorización por dueño](#autorización-por-dueño-rn-01-rn-09)). |
@@ -190,6 +197,69 @@ Los chequeos se hacen en este orden y responde el primero que falla (una toma pa
 
 Todo endpoint que devuelve un tratamiento (`POST /treatments/register`, `GET /treatments`, `GET /treatments/{id}`, `GET /treatments/user/{userId}`, `PUT /treatments/{id}`, `PUT /treatments/{id}/complete` y `PUT /treatments/{id}/reopen`) incluye el booleano `hasActiveReminders`: `true` si el tratamiento tiene al menos un recordatorio activo (`active=true`) y no eliminado (`deleted_at` nulo); `false` si no tiene ninguno (RN-02: sin horario de recordatorio el tratamiento queda inactivo, CU-03 flujo 5a). Un tratamiento recién creado devuelve `false`. Es independiente de `completed`. Se calcula al responder, con a lo sumo una consulta adicional por pedido (ninguna al crear un tratamiento ni en un listado vacío), nunca una por tratamiento, y no cambia el esquema de la base.
 
+##### Solicitudes de vínculo tutor-paciente
+
+Un vínculo entre un tutor y un paciente nace de una solicitud: el paciente busca al tutor y se la manda, y el tutor la acepta o la rechaza. Una solicitud no es un vínculo: mientras no se acepte no da acceso a ningún dato. Las solicitudes se guardan en `caregiver_request` y los vínculos aceptados en `caregiver_link` (RF-14, CU-12).
+
+**Contrato.** Todos exigen `Authorization: Bearer <token>`. El usuario propio sale siempre del token; la ruta o el body nombran solo a la otra persona.
+
+| Método y ruta | Quién | Body | Éxito | Errores |
+|---|---|---|---|---|
+| `POST /caregiver-requests/caregiver-search` | `PATIENT` | `{email}` | 200, lista de 0 o 1 `{id, name}` | 400, 403, 415, 429 |
+| `POST /caregiver-requests` | `PATIENT` | `{caregiverId}` | 201 con `{caregiverId, patientId, status, requestedAt}` | 400, 403, 409, 415, 429 |
+| `GET /caregiver-requests/incoming` | `CAREGIVER` | — | 200, lista de `{patientId, patientName, requestedAt}` | 403 |
+| `GET /caregiver-requests/outgoing` | `PATIENT` | — | 200, lista de `{caregiverId, caregiverName, status, requestedAt, respondedAt}` | 403 |
+| `PUT /caregiver-requests/{patientId}/accept` | `CAREGIVER` | — | 200 con el vínculo | 400, 403, 404, 409 |
+| `PUT /caregiver-requests/{patientId}/reject` | `CAREGIVER` | — | 204 | 400, 403, 404 |
+| `DELETE /caregiver-requests/{caregiverId}` | `PATIENT` | — | 204 | 400, 403, 404 |
+
+- **403:** el rol del usuario no es el de la columna "Quién".
+- **404:** no hay una solicitud pendiente entre el usuario del token y la persona de la ruta.
+
+**Orden de los errores.** Responde el primero que corresponda:
+
+- Búsqueda y envío: 401, 415 (el `Content-Type` no es JSON), 400 del cuerpo, 403 de rol, 429 y, solo en el envío, 400 de cuidador inválido y 409.
+- Aceptar, rechazar y cancelar: 401, 400 (el id de la ruta no es un UUID), 403, 404 y, solo en aceptar, 409.
+
+**Búsqueda del tutor.** Es por email exacto: el valor se normaliza igual que en el registro (sin espacios en los extremos y en minúsculas) y no hay búsqueda parcial ni por nombre. Devuelve como mucho un resultado, con `id` y `name`, y solo si es un `CAREGIVER` vigente. Un email que no existe y uno de un usuario que no es tutor vigente reciben la misma respuesta: 200 con lista vacía.
+
+**Envío.** Solo un `PATIENT` puede enviar y solo un `CAREGIVER` vigente puede ser tutor. Un destinatario que no cumple (inexistente, dado de baja o con otro rol) responde 400 con un único mensaje para todos los casos. Responde 409 si ya hay una solicitud `PENDING` con ese tutor (una sola por par) o si ya hay un vínculo activo con él.
+
+**Estados.** Una solicitud está `PENDING`, `ACCEPTED` o `REJECTED`. Hay una sola fila por par tutor-paciente, que se reutiliza:
+
+- Después de un `REJECTED`, un nuevo envío vuelve la misma fila a `PENDING`, sin tiempo de espera.
+- Cortar el vínculo da de baja la solicitud `PENDING` que hubiera entre los dos. Para volver a vincularse, el paciente envía de nuevo y el tutor tiene que aceptar (salvo el cruce descrito en las limitaciones).
+- El paciente puede cancelar su solicitud mientras está `PENDING` (baja lógica), y después puede volver a enviarla.
+- Al volver a `PENDING`, la fila toma la fecha del nuevo envío en `requested_at` y queda sin `responded_at` ni baja lógica.
+- Las solicitudes no vencen, y no hay aviso al tutor de una solicitud nueva.
+
+**Respuesta del tutor.** Al aceptar se vuelve a comprobar que los dos sigan vigentes y con su rol (`PATIENT` y `CAREGIVER`). Si el tutor está dado de baja responde 401 (su token ya no autentica) y si su rol en la base ya no es `CAREGIVER`, 403. Si el que no está disponible es el paciente (dado de baja o con otro rol) responde 409 (una solicitud que la baja de la cuenta ya dio de baja responde antes 404). Si se cumple, la solicitud queda `ACCEPTED` y se crea el vínculo en `caregiver_link`, o se reactiva si estaba dado de baja; el cuerpo de la respuesta es el vínculo (`caregiverId`, `patientId`, `createdAt`, `updatedAt`). Al rechazar queda `REJECTED` y no se crea ningún vínculo. En los dos casos se registra la fecha en `responded_at`.
+
+**Listados.** El tutor ve solo las solicitudes recibidas que están `PENDING`; cada una trae `{patientId, patientName, requestedAt}`. El paciente ve las que envió que están `PENDING` o `REJECTED`; cada una trae `{caregiverId, caregiverName, status, requestedAt, respondedAt}`, con `respondedAt` en `null` si está `PENDING`. Las aceptadas se ven como vínculos (`GET /caregiver-links`) y las canceladas no aparecen. Ninguno de los dos listados incluye emails.
+
+**Sin acceso antes de aceptar.** Con una solicitud pendiente o rechazada, `GET /users/{id}` sigue respondiendo 404 para la otra persona, no aparece en `GET /users` y el tutor no accede a ningún dato del paciente.
+
+**Cortar el vínculo.** Cualquiera de los dos, en cualquier momento, con `DELETE /caregiver-links/{caregiverId}/{patientId}`. En la misma transacción, y antes que el vínculo, se da de baja la solicitud `PENDING` de ese par, si la hay.
+
+**Límite de intentos.** Por usuario: 5 envíos y 10 búsquedas cada 15 minutos, con claves separadas. Usa el mismo limitador en memoria que el login y responde 429, con un mensaje que no habla de contraseñas ni de intentos fallidos. Cuenta todo pedido de un `PATIENT` que pasó el chequeo de rol y llegó a la lógica del service, termine en 200, 201, 400 o 409. No cuentan los que terminan en 401, en 403 o en el 400 de un cuerpo mal formado.
+
+**Vínculos anteriores.** Los vínculos creados antes de este cambio se conservan como aceptados y no tienen una solicitud asociada.
+
+**Cambio de contrato para el frontend:**
+
+- `POST /caregiver-links/register` se elimina: un paciente ya no puede crear un vínculo sin la aceptación del tutor.
+- Para vincular a un tutor, el paciente lo busca por su email completo (`POST /caregiver-requests/caregiver-search`) y le manda la solicitud con el `id` que devuelve (`POST /caregiver-requests`).
+- Hacen falta una pantalla del paciente para buscar, enviar, ver el estado y cancelar, y una del tutor para ver las recibidas y aceptarlas o rechazarlas.
+- Los listados de vínculos (`GET /caregiver-links...`) y la baja (`DELETE /caregiver-links/{caregiverId}/{patientId}`) no cambian.
+
+**Limitaciones conocidas de las solicitudes.**
+
+- No hay tiempo de espera ni bloqueo tras un rechazo: un paciente puede volver a enviar enseguida, sujeto solo al límite de envíos.
+- Los límites viven en memoria: se pierden al reiniciar la aplicación y no se comparten entre varias instancias.
+- Se guarda una sola solicitud por par, sin historial de envíos, rechazos ni cancelaciones anteriores.
+- La baja de una cuenta procesa primero las solicitudes y después los vínculos: si una aceptación ya está en curso, la espera y da de baja también el vínculo que creó. Un envío simultáneo con la baja puede dejar una solicitud (y, si además se acepta mientras la baja sigue en curso, un vínculo) de un usuario dado de baja; el vínculo no da acceso.
+- Un envío ya en curso que no vio el vínculo puede reabrir la solicitud si durante ese mismo envío ocurren la aceptación y el corte. Queda una `PENDING` sin acceso, que el tutor puede aceptar y el paciente puede cancelar.
+
 ##### Baja de la propia cuenta
 
 `POST /users/me/deactivate` da de baja la cuenta del usuario autenticado. Es una baja lógica y **la API no permite revertirla**.
@@ -220,6 +290,7 @@ El contador no es atómico: pedidos paralelos pueden superar los 5 intentos ante
 - El usuario queda dado de baja (`user.deleted_at`) y sin `fcmToken`.
 - Se revocan todos sus refresh tokens.
 - Se dan de baja sus vínculos cuidador-paciente, como cuidador y como paciente.
+- Se dan de baja sus [solicitudes de vínculo](#solicitudes-de-vínculo-tutor-paciente), como emisor o como receptor, en cualquier estado.
 - Se **cancelan** todas sus citas no canceladas (y no eliminadas), **también las de fechas pasadas**: la cita no tiene un estado "realizada". No se eliminan: la otra persona las ve como `CANCELLED` y el estado anterior no se conserva.
 
 El access token deja de servir de inmediato (401), porque el filtro JWT comprueba en cada pedido que el usuario siga vigente; el refresh y el login también responden 401.
@@ -244,7 +315,8 @@ El access token deja de servir de inmediato (401), porque el filtro JWT comprueb
 - Las citas canceladas por la baja, incluidas las de fechas pasadas, siguen visibles como `CANCELLED`; el estado que tenían no se conserva.
 - El límite de intentos vive en memoria: se pierde al reiniciar la aplicación.
 - La IP es la de la conexión: detrás de un proxy sin cabeceras reenviadas, todos los clientes compartirían la clave de IP (igual que en el login).
-- Un alta de cita, de vínculo, de tratamiento o de recordatorio simultánea con la baja, o un pedido propio que ya pasó el filtro JWT, puede dejar filas de un usuario dado de baja. Los filtros de arriba niegan el acceso por vínculo y por cita, pero una cita creada así seguiría figurando como no cancelada.
+- La aceptación de una solicitud ya en curso queda cubierta: la baja procesa las solicitudes antes que los vínculos, la espera y da de baja el vínculo que creó.
+- Un alta de cita, de solicitud de vínculo, de tratamiento o de recordatorio simultánea con la baja, o un pedido propio que ya pasó el filtro JWT, puede dejar filas de un usuario dado de baja. Los filtros de arriba niegan el acceso por vínculo y por cita, pero una cita creada así seguiría figurando como no cancelada.
 - Un login o un refresh simultáneo con la baja podría dejar un refresh token sin revocar. Es inutilizable, porque el refresh y el filtro JWT comprueban la baja.
 - Un push que ya estaba en envío al momento de la baja puede llegar al dispositivo; en Android, FCM puede entregarlo más tarde a un dispositivo desconectado mientras dure el TTL con el que se envió.
 - Cinco contraseñas erróneas desde una IP, de cualquier cuenta de paciente o cuidador y cada una a menos de 15 minutos de la anterior, bloquean durante 15 minutos la baja de todos los usuarios que comparten esa IP.
@@ -252,11 +324,11 @@ El access token deja de servir de inmediato (401), porque el filtro JWT comprueb
 - Un logout simultáneo con la baja puede provocar un deadlock en la base: una de las dos operaciones falla con 500. Si falla la baja, se revierte completa y se puede reintentar.
 - No hay registro de auditoría de la baja más allá de `user.deleted_at`.
 - `GET /caregiver-links` y `GET /caregiver-links/{caregiverId}/{patientId}` miran la baja del vínculo y no la de los usuarios. La baja por la API da de baja los vínculos, así que esto solo se vería con una fila que quedara activa por un alta simultánea con la baja o con una baja hecha a mano en la base.
-- Una baja hecha a mano en la base (poniendo solo `user.deleted_at`) no cancela citas ni da de baja vínculos.
+- Una baja hecha a mano en la base (poniendo solo `user.deleted_at`) no cancela citas ni da de baja vínculos o solicitudes.
 
 #### Validación de entradas
 
-Los endpoints de las tandas A y B reciben un DTO de entrada con Bean Validation (`@Valid`) y no la entidad JPA, así que el cliente solo puede mandar los campos que le corresponden. La forma del JSON no cambió: las referencias siguen siendo objetos con `id`. Los campos que no figuran en la tabla se **ignoran** sin error (por ejemplo `id`, `deletedAt`, `createdAt` o un objeto referenciado completo en lugar de `{id}`); esto evita romper al frontend si manda de más, pero el cliente no se entera de que se descartaron.
+Los endpoints de las tandas A y B reciben un DTO de entrada con Bean Validation (`@Valid`) y no la entidad JPA, así que el cliente solo puede mandar los campos que le corresponden. La forma del JSON no cambió: las referencias siguen siendo objetos con `id` (la excepción es `caregiverId` en `POST /caregiver-requests`). Los campos que no figuran en la tabla se **ignoran** sin error (por ejemplo `id`, `deletedAt`, `createdAt` o un objeto referenciado completo en lugar de `{id}`); esto evita romper al frontend si manda de más, pero el cliente no se entera de que se descartaron.
 
 | Endpoint | Campos aceptados | Obligatorios | Límites |
 |---|---|---|---|
@@ -272,7 +344,8 @@ Los endpoints de las tandas A y B reciben un DTO de entrada con Bean Validation 
 | `PUT /doses/{id}/confirm` | `confirmedAt` (opcional; el body entero es opcional) | ninguno | `confirmedAt` es una fecha-hora sin zona con el formato exacto `yyyy-MM-ddTHH:mm:ss` (milisegundos opcionales), no posterior a ahora + 5 minutos |
 | `POST /medical-appointments/register` | `patient{id}`, `doctor{id}`, `dateTime`, `reason` | los cuatro | `reason` no vacío y ≤ 255. Nace `CONFIRMED` si la agenda el paciente y `PENDING` si la agenda el médico; el estado no se acepta. Chequeos en orden: body (400), el usuario del token es el paciente o el médico (403), los dos usuarios existen con su rol (400) y el horario del médico está libre (409 "El médico ya tiene una cita en ese horario; las citas duran 30 minutos"); ver *Superposición de citas del médico* en [Autorización por dueño](#autorización-por-dueño-rn-01-rn-09) |
 | `POST /medical-histories/register` | `patient{id}`, `diagnosis`, `notes`, `recordDate` | `patient.id`, `diagnosis`, `recordDate` | `diagnosis` no vacío y ≤ 255; `notes` ≤ 5000 caracteres (límite de la aplicación: la columna es `TEXT`) |
-| `POST /caregiver-links/register` | `caregiver{id}`, `patient{id}` | los dos | Las reglas de negocio (409, rol `CAREGIVER`, 403) siguen en el service |
+| `POST /caregiver-requests/caregiver-search` | `email` | `email` | `email` ≤ 254 (el mismo máximo que en el registro), medido sobre el valor enviado. Se normaliza como en el registro (sin espacios en los extremos y en minúsculas) |
+| `POST /caregiver-requests` | `caregiverId` | `caregiverId` | UUID suelto, no un objeto `{id}`. Las reglas de negocio (400 de cuidador inválido, 403, 409, 429) van en el service |
 | `POST /medications/register` | `name`, `administrationForm` | los dos | `name` no vacío y ≤ 150; `administrationForm` no vacío y ≤ 50 |
 
 - **Contraseña de registro.** Entre 8 y 72 caracteres, con al menos una letra y un dígito, y como máximo **72 bytes en UTF-8** (límite de BCrypt: una `ñ` ocupa 2 bytes, así que una contraseña con acentos puede ser rechazada antes de los 72 caracteres). El login no aplica esta política, para no dejar afuera a quienes ya tienen una contraseña anterior; una contraseña de más de 72 bytes en el login responde 401 "Credenciales incorrectas" como cualquier contraseña incorrecta.
@@ -281,7 +354,7 @@ Los endpoints de las tandas A y B reciben un DTO de entrada con Bean Validation 
 - **Pedido de médico.** `PUT /users/me/doctor-request` valida en dos etapas: primero las anotaciones del DTO (con el mensaje de arriba, que nombra todos los campos que fallan) y, después de comprobar usuario, rol y límite de envíos, las reglas del service, que nombran solo el primer campo inválido.
 - **Medicamento.** En `POST /treatments/register`, un medicamento inexistente o dado de baja responde 400 "El medicamento indicado no existe". Se chequea después de autorizar sobre el paciente.
 - **Usuarios referenciados.** Un usuario inexistente, eliminado o con un rol que no corresponde (por ejemplo un `doctor` que no es `DOCTOR`) responde siempre el mismo 400 "El usuario indicado no existe o no tiene el rol requerido (ROL)", para que no se pueda averiguar qué ids existen ni qué rol tienen.
-- **Mensajes de los services.** Las reglas de negocio conservan su mensaje (409 de vínculo duplicado, 400 de cuidador sin rol `CAREGIVER`, 400 unificado de usuario inexistente o de otro rol, 403/404 de la autorización). Con un campo faltante o fuera de límite responde antes el 400 "Campos inválidos: …".
+- **Mensajes de los services.** Las reglas de negocio conservan su mensaje (409 de solicitud pendiente o vínculo ya activo, 400 de cuidador inválido, 400 unificado de usuario inexistente o de otro rol, 403/404 de la autorización). Con un campo faltante o fuera de límite responde antes el 400 "Campos inválidos: …".
 
 #### Autorización por dueño (RN-01, RN-09)
 
@@ -289,7 +362,8 @@ La identidad sale siempre del token. Un recurso ajeno, inexistente o eliminado l
 
 | Recursos | Quién puede verlos y gestionarlos |
 |---|---|
-| Tratamientos, recordatorios y dosis (`/treatments`, `/reminders`, `/doses`) | El propio paciente y los cuidadores con vínculo activo con él (`caregiver_link.deleted_at` nulo). La pertenencia de un recordatorio y de una dosis se resuelve a través de su tratamiento. Los listados (`GET /treatments`, `/reminders`, `/doses`) devuelven solo lo propio y lo de los pacientes que cuida. Un paciente dado de baja (`user.deleted_at` no nulo) deja de ser accesible para sus cuidadores: 403 en las listas por usuario y en `POST /treatments/register` para ese paciente (antes 400), y 404 en tratamientos, recordatorios y dosis por id, incluidas las rutas anidadas (recordatorios y dosis por tratamiento o recordatorio, y las altas de recordatorios y dosis). Con el cuidador dado de baja el vínculo tampoco cuenta (ver [Baja de la propia cuenta](#baja-de-la-propia-cuenta)). |
+| Tratamientos, recordatorios y dosis (`/treatments`, `/reminders`, `/doses`) | El propio paciente y los cuidadores con vínculo activo con él (`caregiver_link.deleted_at` nulo). La pertenencia de un recordatorio y de una dosis se resuelve a través de su tratamiento. Los listados (`GET /treatments`, `/reminders`, `/doses`) devuelven solo lo propio y lo de los pacientes que cuida. Un paciente dado de baja (`user.deleted_at` no nulo) deja de ser accesible para sus cuidadores: 403 en las listas por usuario y en `POST /treatments/register` para ese paciente (antes 400), y 404 en tratamientos, recordatorios y dosis por id, incluidas las rutas anidadas (recordatorios y dosis por tratamiento o recordatorio, y las altas de recordatorios y dosis). Con el cuidador dado de baja el vínculo tampoco cuenta (ver [Baja de la propia cuenta](#baja-de-la-propia-cuenta)). Una solicitud de vínculo pendiente o rechazada no da acceso. |
+| Solicitudes de vínculo (`/caregiver-requests`) | El paciente busca tutores, envía, cancela y ve las suyas enviadas; el tutor ve las recibidas y las acepta o rechaza. Otro rol recibe 403. Cada uno actúa solo sobre solicitudes en las que es parte: sin una pendiente con la persona de la ruta, 404 (ver [Solicitudes de vínculo](#solicitudes-de-vínculo-tutor-paciente)). |
 | Citas médicas (`/medical-appointments`) | Solo el paciente y el médico (`doctor_id`) de la cita; el cuidador no tiene acceso. Para agendar, el usuario del token debe ser el paciente o el médico de la cita (si no 403). `PUT /medical-appointments/{id}/status`: el paciente puede dejar cualquier estado, el médico solo `CANCELLED` (si no, 403), una cita cancelada no cambia (409) y otro usuario recibe 404. Para `GET /users/{id}` y los listados por paciente o por médico, ver *Perfil reducido y listados de citas* debajo de la tabla. |
 | Historial médico (`/medical-histories`) | El propio paciente y un médico con una cita vigente (`deleted_at` nulo) y con `status` **`CONFIRMED`** con ese paciente (una cita `PENDING` no alcanza), sin que ninguno de los dos esté dado de baja; ambos leen y crean. El cuidador no tiene acceso, aunque tenga vínculo activo. `GET /medical-histories/{id}` de un historial ajeno, inexistente o eliminado responde 404; `GET /medical-histories/patient/{id}` y `POST /medical-histories/register` que nombran a un paciente sin acceso responden 403. `GET /medical-histories` devuelve solo los historiales visibles, del más reciente al más antiguo (`record_date` descendente). `diagnosis` y `record_date` son obligatorios y `diagnosis` admite hasta 255 caracteres (si no, 400). |
 | Notificaciones (`/notifications`) | Solo su destinatario (`user_id`), incluso con vínculo de cuidador: el cuidador y el médico ven únicamente las propias. Una notificación ajena, inexistente o eliminada responde 404; `GET /notifications/user/{id}` con otro usuario responde 403; `GET /notifications` devuelve solo las propias. `PUT /notifications/{id}/read` solo sobre las propias. |
@@ -414,7 +488,7 @@ Se ejecuta un bloque a la vez, reemplazando antes los valores entre `< >` (no ej
 
 **Matrículas repetidas.** El índice único parcial `user_doctor_license_approved_key` cubre solo los pedidos `APPROVED` de usuarios no dados de baja, y compara tipo, número en forma canónica (mayúsculas, solo letras y dígitos, sin ceros iniciales: `012-345` y `12345` son la misma) y provincia en minúsculas. Dos pedidos `PENDING` con la misma matrícula se aceptan: el operador lo ve en el contador de la bandeja, y la segunda aprobación falla por el índice. Dar de baja a un médico (a mano, porque la API no lo permite) libera su matrícula. El índice distingue tildes: por la API la provincia se guarda siempre con su nombre canónico, pero en el bloque d hay que escribirla así a mano ("Córdoba", no "Cordoba"), porque la base no valida la lista de provincias ni el formato del número.
 
-**Qué cambia para el médico aprobado.** Cada usuario tiene un solo rol, así que deja de usar la aplicación como paciente. Conserva lo que ya tenía, pero no se le pueden crear tratamientos, citas ni historial como paciente (400 de usuario con otro rol), tampoco puede crear vínculos de cuidador como paciente (400 "El usuario indicado no existe o no tiene el rol requerido (PATIENT)"; los vínculos que ya tenía se conservan), no puede dar de alta medicamentos (403) y no puede darse de baja con `POST /users/me/deactivate` (403; decisión de producto pendiente).
+**Qué cambia para el médico aprobado.** Cada usuario tiene un solo rol, así que deja de usar la aplicación como paciente. Conserva lo que ya tenía, pero no se le pueden crear tratamientos, citas ni historial como paciente (400 de usuario con otro rol), tampoco puede buscar tutores ni enviarles solicitudes de vínculo (403), y una solicitud que había dejado pendiente ya no se puede aceptar (409; los vínculos que ya tenía se conservan), no puede dar de alta medicamentos (403) y no puede darse de baja con `POST /users/me/deactivate` (403; decisión de producto pendiente).
 
 **Cuándo se ve el rol nuevo.** El rol viaja dentro del JWT, y `POST /auth/refresh` lo vuelve a leer de la base. Con el token anterior a la aprobación, el único chequeo que decide con el rol del token es el alta de medicamentos (`MedicationService`), así que un médico recién aprobado todavía puede crear medicamentos hasta que lo renueve. El frontend renueva la sesión solo cuando recibe un 401: para ver el modo médico al instante hay que cerrar sesión y volver a entrar; si no, cambia cuando vence el access token (24 h por defecto) y la app lo renueva.
 
@@ -561,6 +635,7 @@ Un job (`DosePushScheduler`) envía un push al paciente dueño del tratamiento (
 | RF-11 | El sistema debe permitir editar o eliminar un recordatorio. |
 | RF-12 | El sistema debe permitir agendar una cita médica entre un paciente y un médico, con fecha, hora y motivo. Cada cita dura 30 minutos y un médico no puede tener dos superpuestas. |
 | RF-13 | El sistema debe permitir a un paciente ver su historial médico (diagnósticos y observaciones registradas). |
+| RF-14 | El sistema debe permitir a un paciente buscar a un tutor por su email exacto y enviarle una solicitud de vínculo, que el tutor acepta o rechaza; el paciente puede cancelarla mientras está pendiente y cualquiera de los dos puede cortar el vínculo en cualquier momento. Ver [Solicitudes de vínculo](#solicitudes-de-vínculo-tutor-paciente). |
 
 ### Requerimientos no funcionales
 
@@ -600,7 +675,7 @@ Un job (`DosePushScheduler`) envía un push al paciente dueño del tratamiento (
 >
 > **Autoincremental** para catálogos compartidos, de solo lectura y sin dueño ni dato sensible. En nuestro caso, el único es `medication`: no hay riesgo de enumeración porque no hay nada que proteger ni que atribuir a un usuario puntual.
 >
-> **Clave compuesta** cuando la tabla es un vínculo puro sin identidad propia. En nuestro caso, `caregiver_link`: el par (`caregiver_id`, `patient_id`) ya identifica la fila de forma única, así que agregar un `id` aparte sería redundante.
+> **Clave compuesta** cuando la tabla es una relación entre dos usuarios sin identidad propia. En nuestro caso, `caregiver_link` y `caregiver_request`: el par (`caregiver_id`, `patient_id`) ya identifica la fila de forma única, así que agregar un `id` aparte sería redundante.
 
 ### Tabla: `user`
 
@@ -610,7 +685,7 @@ Un job (`DosePushScheduler`) envía un push al paciente dueño del tratamiento (
 | name | VARCHAR | Nombre del usuario |
 | email | VARCHAR | Email (único, usado para login) |
 | password_hash | VARCHAR | Contraseña encriptada |
-| role | ENUM | `PATIENT` / `CAREGIVER` / `DOCTOR` (paciente, tutor/responsable, o médico aprobado). Pesa en las citas (el médico de una cita debe ser `DOCTOR` y el paciente `PATIENT`), en los tratamientos, el historial médico y los vínculos de cuidador (solo se crean para un `PATIENT`; el cuidador debe ser `CAREGIVER`), en el alta de medicamentos (`PATIENT` o `CAREGIVER`), en la baja de la propia cuenta (un `DOCTOR` no puede), en el pedido de médico (solo `PATIENT`), en el registro (no admite `DOCTOR`) y en el listado de médicos. El acceso a un historial ajeno no mira el rol: depende de una cita `CONFIRMED` en la que se figura como médico (el cuidador no accede) |
+| role | ENUM | `PATIENT` / `CAREGIVER` / `DOCTOR` (paciente, tutor/responsable, o médico aprobado). Pesa en las citas (el médico de una cita debe ser `DOCTOR` y el paciente `PATIENT`), en los tratamientos, el historial médico y los vínculos de cuidador y sus solicitudes (solo las envía un `PATIENT`; el cuidador debe ser `CAREGIVER`), en el alta de medicamentos (`PATIENT` o `CAREGIVER`), en la baja de la propia cuenta (un `DOCTOR` no puede), en el pedido de médico (solo `PATIENT`), en el registro (no admite `DOCTOR`) y en el listado de médicos. El acceso a un historial ajeno no mira el rol: depende de una cita `CONFIRMED` en la que se figura como médico (el cuidador no accede) |
 | fcm_token | VARCHAR | Token del dispositivo para notificaciones push (uno por usuario; se quita si otro usuario registra el mismo, al cerrar sesión o si FCM lo rechaza) |
 | doctor_specialty | VARCHAR(100) (nullable) | Especialidad declarada en el pedido de médico |
 | doctor_license_type | VARCHAR(20) (nullable) | `NATIONAL` / `PROVINCIAL` (restringido con `CHECK`) |
@@ -709,7 +784,7 @@ Cada fila es **una toma real**, generada a partir de un `reminder` para una fech
 
 ### Tabla: `caregiver_link`
 
-Vínculo entre un tutor/responsable y los pacientes que gestiona. Un usuario `CAREGIVER` puede estar vinculado a uno o varios usuarios `PATIENT`.
+Vínculo aceptado entre un tutor/responsable y los pacientes que gestiona. Un usuario `CAREGIVER` puede estar vinculado a uno o varios usuarios `PATIENT`. Un vínculo nuevo se crea solo cuando el tutor acepta una [solicitud](#tabla-caregiver_request).
 
 > **Nota de diseño (corregido tras la devolución del profesor):** esta tabla no tiene identidad propia más allá del par (`caregiver_id`, `patient_id`): es una tabla de vínculo pura entre dos usuarios. Por eso no lleva un `id` surrogado aparte, la clave primaria es la propia combinación de ambas claves foráneas.
 
@@ -720,6 +795,25 @@ Vínculo entre un tutor/responsable y los pacientes que gestiona. Un usuario `CA
 | created_at | TIMESTAMP | Fecha de alta del registro |
 | updated_at | TIMESTAMP | Fecha de última modificación del registro |
 | deleted_at | TIMESTAMP (nullable) | Fecha de eliminación lógica (soft delete). NULL si el vínculo está activo |
+
+### Tabla: `caregiver_request`
+
+Solicitud de vínculo que un paciente le manda a un tutor. No da acceso a ningún dato: el acceso sale solo de `caregiver_link`.
+
+> **Nota de diseño:** va en una tabla aparte de `caregiver_link` para que una solicitud sin aceptar nunca pueda leerse como un vínculo. La clave primaria es el par (`caregiver_id`, `patient_id`), así que hay una sola fila por par, que se reutiliza en cada nuevo envío y no guarda historial.
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| caregiver_id | FK → user.id (PK compuesta) | Tutor que recibe la solicitud (`CAREGIVER`) |
+| patient_id | FK → user.id (PK compuesta) | Paciente que la envía (`PATIENT`) |
+| status | VARCHAR(20) | `PENDING` / `ACCEPTED` / `REJECTED` (restringido con `CHECK`) |
+| requested_at | TIMESTAMP | Fecha del último envío |
+| responded_at | TIMESTAMP (nullable) | Fecha en que el tutor aceptó o rechazó. NULL si está pendiente |
+| created_at | TIMESTAMP | Fecha de alta del registro |
+| updated_at | TIMESTAMP | Fecha de última modificación del registro |
+| deleted_at | TIMESTAMP (nullable) | Fecha de eliminación lógica (cancelación, corte del vínculo o baja de cuenta). NULL si está vigente |
+
+Además de la clave primaria y las claves foráneas: el `CHECK` `caregiver_request_distinct_users_check` impide que `caregiver_id` y `patient_id` sean el mismo usuario, y el índice `caregiver_request_patient_id_idx` sobre `patient_id` cubre las búsquedas por paciente.
 
 ### Tabla: `medical_appointment`
 
@@ -852,6 +946,8 @@ CREATE UNIQUE INDEX notification_dose_id_key ON notification (dose_id);
 La reversión está en `database/rollback-notification-dose-id.sql` y aborta si ya hay notificaciones con `dose_id`, porque revertir las perdería. Como la entidad la mapea y `ddl-auto=validate` la exige, **hay que migrar antes de desplegar** esta versión; la versión anterior sigue funcionando sobre la base migrada (no usa la columna y Hibernate en `validate` ignora las columnas de más).
 
 **9. Pedido de médico y matrícula.** `user` suma seis columnas, todas **nullable y sin `DEFAULT`**: `doctor_specialty`, `doctor_license_type`, `doctor_license_number`, `doctor_license_province`, `doctor_request_status` y `doctor_requested_at`. Se agregan cuatro `CHECK` (`user_doctor_license_type_check`, `user_doctor_request_status_check`, `user_doctor_request_complete_check` y `user_doctor_license_province_check`) y el índice único parcial `user_doctor_license_approved_key`, que requiere PostgreSQL 15 o superior (`NULLS NOT DISTINCT`). Es un cambio aditivo en una transacción, en `database/migration-doctor-request.sql`; la reversión está en `database/rollback-doctor-request.sql` y aborta si ya hay datos cargados en esas columnas, porque revertir los perdería. Para revertir, primero se vuelve a la versión anterior de la aplicación y después se corre el rollback. Como la entidad las mapea y `ddl-auto=validate` las exige, **hay que migrar antes de desplegar** esta versión; la versión anterior sigue funcionando sobre la base migrada (Hibernate en `validate` ignora las columnas de más).
+
+**10. Solicitudes de vínculo.** Tabla nueva `caregiver_request` (ver el [diccionario de datos](#tabla-caregiver_request)): clave primaria (`caregiver_id`, `patient_id`), las dos con FK a `user`, y un `CHECK` sobre `status`. `caregiver_link` no cambia y los vínculos existentes se conservan como aceptados. Es un cambio aditivo en una transacción, en `database/migration-caregiver-request.sql`; la reversión está en `database/rollback-caregiver-request.sql` y aborta si hay solicitudes pendientes (`status` `PENDING` y `deleted_at` nulo); si no las hay, borra la tabla: se pierden las solicitudes aceptadas, rechazadas y canceladas, pero no los vínculos. Para revertir, primero se vuelve a la versión anterior de la aplicación y después se corre el rollback. Como la entidad la mapea y `ddl-auto=validate` la exige, **hay que migrar antes de desplegar** esta versión; la versión anterior sigue funcionando sobre la base migrada. **Riesgo al desplegar y al revertir:** una instancia con la versión anterior sobre la misma base vuelve a exponer `POST /caregiver-links/register` y permite vincular sin el consentimiento del tutor. Por eso, al desplegar se apagan las instancias viejas antes de habilitar las nuevas; y antes de revertir la aplicación hay que considerar que ese riesgo vuelve mientras corra la versión anterior, y que los vínculos creados así se conservan.
 
 ---
 
@@ -1026,5 +1122,26 @@ La reversión está en `database/rollback-notification-dose-id.sql` y aborta si 
   - **2b.** Demasiados envíos seguidos → el sistema bloquea nuevos envíos durante 15 minutos.
   - **4a.** El operador no puede verificar la matrícula → rechaza el pedido (`REJECTED`); el usuario sigue siendo paciente y puede volver a enviarlo.
 - **Postcondición:** El usuario queda como médico aprobado, con su especialidad y matrícula visibles en el listado de médicos.
+
+---
+
+### CU-12: Vincular un tutor
+
+- **Actor:** Paciente / Tutor
+- **Precondición:** Los dos tienen una cuenta vigente, con rol `PATIENT` y `CAREGIVER`, y no hay un vínculo activo entre ellos.
+- **Flujo principal:**
+  1. El paciente busca al tutor por su email exacto.
+  2. El sistema muestra el nombre del tutor encontrado.
+  3. El paciente le envía la solicitud y el sistema la guarda como `PENDING`.
+  4. El tutor revisa sus solicitudes recibidas y acepta la del paciente.
+  5. El sistema marca la solicitud como `ACCEPTED` y crea el vínculo.
+- **Flujos alternativos:**
+  - **1a.** El email no existe o no es de un tutor vigente → el sistema no muestra resultados, sin distinguir entre los dos casos.
+  - **3a.** Ya hay una solicitud pendiente o un vínculo activo con ese tutor → el sistema la rechaza (409).
+  - **3b.** Demasiadas búsquedas o envíos seguidos → el sistema los bloquea temporalmente.
+  - **4a.** El tutor rechaza la solicitud → queda `REJECTED`, sin vínculo; el paciente puede volver a enviarla.
+  - **4b.** El paciente cancela la solicitud antes de la respuesta → se da de baja y el tutor deja de verla.
+  - **5a.** El paciente ya no está vigente o cambió de rol → el sistema no crea el vínculo (409). Si es el tutor el que está dado de baja o cambió de rol, tampoco lo crea (401 o 403).
+- **Postcondición:** El tutor puede gestionar los tratamientos, recordatorios y tomas del paciente. Cualquiera de los dos puede cortar el vínculo en cualquier momento; para restablecerlo hace falta una nueva solicitud aceptada.
 
 ---

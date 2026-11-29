@@ -33,6 +33,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     List<User> findByIdInAndDeletedAtIsNull(Collection<UUID> ids);
 
+    // Usuario vigente con ese email (ya normalizado) y rol; para buscar un tutor
+    Optional<User> findByEmailAndRoleAndDeletedAtIsNull(String email, User.Role role);
+
     // Verificar si el usuario existe y no está dado de baja (filtro JWT)
     boolean existsByIdAndDeletedAtIsNull(UUID id);
 

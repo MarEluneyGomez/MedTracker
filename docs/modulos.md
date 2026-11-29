@@ -11,6 +11,6 @@ Módulos funcionales del sistema, derivados de los [requerimientos funcionales](
 | Notificaciones y recordatorios | Aviso local de la app a la hora de cada toma y push de respaldo (FCM) desde el backend unos 15 minutos después (por defecto; configurable con `medtracker.push.delay-minutes`), solo si la toma sigue pendiente; el push está apagado por defecto (`medtracker.push.enabled=false`). | Alta |
 | Registro y seguimiento de tomas | Confirmación u omisión de cada toma programada, con marcado automático de tomas vencidas. | Alta |
 | Historial y adherencia | Visualización del historial de tomas y cálculo de indicadores de adherencia al tratamiento. | Media |
-| Vínculo caregiver-paciente | Gestión de la relación entre un tutor/responsable y los pacientes que administra. | Media |
+| Vínculo caregiver-paciente | Gestión de la relación entre un tutor/responsable y los pacientes que administra: el paciente busca al tutor por email exacto y le envía una solicitud, el tutor la acepta o la rechaza, y cualquiera de los dos puede cortar el vínculo (ver [Solicitudes de vínculo](../README.md#solicitudes-de-vínculo-tutor-paciente)). | Media |
 | Cita médica | Agendamiento de una cita médica entre un paciente y un médico, con fecha, hora y motivo; el paciente confirma las citas que agenda el médico. Cada cita dura 30 minutos y un médico no puede tener dos superpuestas. | Media |
 | Historial médico | Consulta del historial médico del paciente (diagnósticos y observaciones registradas); el médico accede solo con una cita confirmada por el paciente. | Media |

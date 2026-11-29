@@ -312,7 +312,7 @@ public class UserService {
     }
 
     // "Juan@Mail.com " y "juan@mail.com" son la misma cuenta
-    private String normalizeEmail(String email) {
+    static String normalizeEmail(String email) {
         return email == null ? null : email.trim().toLowerCase(Locale.ROOT);
     }
 }

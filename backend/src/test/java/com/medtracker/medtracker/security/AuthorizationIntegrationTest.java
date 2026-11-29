@@ -151,6 +151,11 @@ class AuthorizationIntegrationTest {
         }
 
         @Bean
+        com.medtracker.medtracker.repository.CaregiverRequestRepository caregiverRequestRepository() {
+            return Mockito.mock(com.medtracker.medtracker.repository.CaregiverRequestRepository.class);
+        }
+
+        @Bean
         MedicalHistoryRepository medicalHistoryRepository() {
             return Mockito.mock(MedicalHistoryRepository.class);
         }
@@ -856,29 +861,6 @@ class AuthorizationIntegrationTest {
     }
 
     // ---------------------------------------------------------------- vínculos cuidador-paciente
-
-    @Test
-    void onlyThePatientCanCreateALinkOverThemselvesWithARealCaregiver() throws Exception {
-        String body = "{\"caregiver\":{\"id\":\"" + caregiver.getId() + "\"},\"patient\":{\"id\":\""
-                + b.getId() + "\"}}";
-        // un tercero con el id de B como paciente
-        mockMvc.perform(as(a, json(post("/caregiver-links/register"), body))).andExpect(status().isForbidden());
-        // el cuidador no puede auto-vincularse
-        mockMvc.perform(as(caregiver, json(post("/caregiver-links/register"), body))).andExpect(status().isForbidden());
-        verify(caregiverLinkRepository, never()).save(any());
-
-        mockMvc.perform(as(b, json(post("/caregiver-links/register"), body))).andExpect(status().isCreated());
-    }
-
-    @Test
-    void aLinkNeedsAnExistingUserWithTheCaregiverRole() throws Exception {
-        String notACaregiver = "{\"caregiver\":{\"id\":\"" + doctor.getId() + "\"},\"patient\":{\"id\":\""
-                + b.getId() + "\"}}";
-        String unknown = "{\"caregiver\":{\"id\":\"" + UUID.randomUUID() + "\"},\"patient\":{\"id\":\""
-                + b.getId() + "\"}}";
-        mockMvc.perform(as(b, json(post("/caregiver-links/register"), notACaregiver))).andExpect(status().isBadRequest());
-        mockMvc.perform(as(b, json(post("/caregiver-links/register"), unknown))).andExpect(status().isBadRequest());
-    }
 
     @Test
     void aLinkIsOnlyReadableAndRemovableByItsPatientAndItsCaregiver() throws Exception {

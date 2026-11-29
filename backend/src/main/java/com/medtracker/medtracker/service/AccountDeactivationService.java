@@ -2,6 +2,7 @@ package com.medtracker.medtracker.service;
 
 import com.medtracker.medtracker.model.User;
 import com.medtracker.medtracker.repository.CaregiverLinkRepository;
+import com.medtracker.medtracker.repository.CaregiverRequestRepository;
 import com.medtracker.medtracker.repository.MedicalAppointmentRepository;
 import com.medtracker.medtracker.repository.RefreshTokenRepository;
 import com.medtracker.medtracker.repository.UserRepository;
@@ -17,8 +18,9 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
-// Baja lógica de la propia cuenta y cierre de sus accesos: sesiones, vínculos y
-// citas. El resto de los datos se conserva y el email sigue ocupado.
+// Baja lógica de la propia cuenta y cierre de sus accesos: sesiones, vínculos,
+// solicitudes de vínculo y citas. El resto de los datos se conserva y el email
+// sigue ocupado.
 @Service
 @RequiredArgsConstructor
 public class AccountDeactivationService {
@@ -26,6 +28,7 @@ public class AccountDeactivationService {
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final CaregiverLinkRepository caregiverLinkRepository;
+    private final CaregiverRequestRepository caregiverRequestRepository;
     private final MedicalAppointmentRepository medicalAppointmentRepository;
     private final PasswordEncoder passwordEncoder;
     private final LoginAttemptService loginAttemptService;
@@ -63,6 +66,9 @@ public class AccountDeactivationService {
             throw invalidSession();
         }
         refreshTokenRepository.revokeAllByUser(userId, now.atZone(clock.getZone()).toInstant());
+        // Primero las solicitudes y después los vínculos, el mismo orden de bloqueo que al
+        // aceptar: así se espera una aceptación en curso y se ve el vínculo que crea
+        caregiverRequestRepository.softDeleteAllByUser(userId, now);
         caregiverLinkRepository.softDeleteAllByUser(userId, now);
         medicalAppointmentRepository.cancelAllByUser(userId, now);
         // Solo el contador del usuario: el de la IP decae solo, igual que en el login

@@ -2,6 +2,7 @@ package com.medtracker.medtracker.service;
 
 import com.medtracker.medtracker.model.User;
 import com.medtracker.medtracker.repository.CaregiverLinkRepository;
+import com.medtracker.medtracker.repository.CaregiverRequestRepository;
 import com.medtracker.medtracker.repository.MedicalAppointmentRepository;
 import com.medtracker.medtracker.repository.RefreshTokenRepository;
 import com.medtracker.medtracker.repository.UserRepository;
@@ -13,6 +14,7 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.invocation.Invocation;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +60,8 @@ class AccountDeactivationServiceTest {
     @Mock
     private CaregiverLinkRepository caregiverLinkRepository;
     @Mock
+    private CaregiverRequestRepository caregiverRequestRepository;
+    @Mock
     private MedicalAppointmentRepository appointmentRepository;
     @Mock
     private PasswordEncoder passwordEncoder;
@@ -74,7 +78,8 @@ class AccountDeactivationServiceTest {
     @BeforeEach
     void setUp() {
         service = new AccountDeactivationService(userRepository, refreshTokenRepository, caregiverLinkRepository,
-                appointmentRepository, passwordEncoder, loginAttemptService, Clock.fixed(INSTANT, ZONE));
+                caregiverRequestRepository, appointmentRepository, passwordEncoder, loginAttemptService,
+                Clock.fixed(INSTANT, ZONE));
     }
 
     private void givenUser(User.Role role) {
@@ -96,7 +101,8 @@ class AccountDeactivationServiceTest {
     private void assertNoWrites() {
         verify(userRepository, never()).deactivateIfActive(any(), any());
         verify(userRepository, never()).save(any());
-        verifyNoInteractions(refreshTokenRepository, caregiverLinkRepository, appointmentRepository);
+        verifyNoInteractions(refreshTokenRepository, caregiverLinkRepository, caregiverRequestRepository,
+                appointmentRepository);
     }
 
     private void assertDeactivatesInOrderWithTheSameNow(User.Role role) {
@@ -107,11 +113,12 @@ class AccountDeactivationServiceTest {
         service.deactivate(new AuthenticatedUser(userId, role), PASSWORD, IP);
 
         InOrder order = inOrder(userRepository, refreshTokenRepository, caregiverLinkRepository,
-                appointmentRepository, loginAttemptService);
+                caregiverRequestRepository, appointmentRepository, loginAttemptService);
         order.verify(loginAttemptService).ensureNotLocked(userKey);
         order.verify(loginAttemptService).ensureNotLocked(ipKey);
         order.verify(userRepository).deactivateIfActive(userId, NOW);
         order.verify(refreshTokenRepository).revokeAllByUser(userId, INSTANT);
+        order.verify(caregiverRequestRepository).softDeleteAllByUser(userId, NOW);
         order.verify(caregiverLinkRepository).softDeleteAllByUser(userId, NOW);
         order.verify(appointmentRepository).cancelAllByUser(userId, NOW);
         order.verify(loginAttemptService).recordSuccess(userKey);
@@ -127,6 +134,67 @@ class AccountDeactivationServiceTest {
     @Test
     void aCaregiverIsDeactivatedAndTheirAccessesAreClosedInOrderWithTheSameNow() {
         assertDeactivatesInOrderWithTheSameNow(User.Role.CAREGIVER);
+    }
+
+    @Test
+    void theDeactivationSoftDeletesTheRequestsOfTheUserWhoLeaves() {
+        givenUser(User.Role.PATIENT);
+        givenTheRightPassword();
+        when(userRepository.deactivateIfActive(userId, NOW)).thenReturn(1);
+
+        service.deactivate(principal, PASSWORD, IP);
+
+        verify(caregiverRequestRepository).softDeleteAllByUser(userId, NOW);
+        verifyNoMoreInteractions(caregiverRequestRepository);
+    }
+
+    // Mismo orden de bloqueo que al aceptar: al revés, una aceptación en curso podría dejar
+    // un vínculo activo de la cuenta dada de baja
+    @Test
+    void theDeactivationClosesTheRequestsBeforeTheLinks() {
+        givenUser(User.Role.PATIENT);
+        givenTheRightPassword();
+        when(userRepository.deactivateIfActive(userId, NOW)).thenReturn(1);
+
+        service.deactivate(principal, PASSWORD, IP);
+
+        InOrder order = inOrder(caregiverRequestRepository, caregiverLinkRepository);
+        order.verify(caregiverRequestRepository).softDeleteAllByUser(userId, NOW);
+        order.verify(caregiverLinkRepository).softDeleteAllByUser(userId, NOW);
+    }
+
+    @Test
+    void theRequestCascadeOnlyUsesTheIdOfTheUserBeingDeactivated() {
+        UUID otherId = UUID.randomUUID();
+        givenUser(User.Role.PATIENT);
+        when(userRepository.findById(otherId)).thenReturn(Optional.of(
+                User.builder().id(otherId).role(User.Role.CAREGIVER).passwordHash(HASH).build()));
+        givenTheRightPassword();
+        when(userRepository.deactivateIfActive(any(), any())).thenReturn(1);
+
+        service.deactivate(principal, PASSWORD, IP);
+
+        verify(caregiverRequestRepository).softDeleteAllByUser(userId, NOW);
+        verify(caregiverRequestRepository, never()).softDeleteAllByUser(otherId, NOW);
+
+        service.deactivate(new AuthenticatedUser(otherId, User.Role.CAREGIVER), PASSWORD, IP);
+
+        verify(caregiverRequestRepository).softDeleteAllByUser(otherId, NOW);
+        // Una sola vez cada uno
+        verify(caregiverRequestRepository).softDeleteAllByUser(userId, NOW);
+        verifyNoMoreInteractions(caregiverRequestRepository);
+    }
+
+    // Con el repositorio simulado la consulta no se ejecuta: se controla su texto, para que no
+    // se pierda uno de los dos lados ni el filtro de las filas ya dadas de baja
+    @Test
+    void theRequestCascadeQueryCoversBothSidesAndOnlyLiveRows() throws NoSuchMethodException {
+        String query = CaregiverRequestRepository.class
+                .getMethod("softDeleteAllByUser", UUID.class, LocalDateTime.class)
+                .getAnnotation(Query.class).value().replaceAll("\\s+", " ").trim();
+
+        assertThat(query).isEqualTo("update CaregiverRequest r set r.deletedAt = :now, r.updatedAt = :now "
+                + "where r.deletedAt is null and (r.id.caregiverId = :userId or r.id.patientId = :userId)");
     }
 
     // El token dice PATIENT, pero la fila dice DOCTOR: manda la base
@@ -200,8 +268,8 @@ class AccountDeactivationServiceTest {
 
     private AccountDeactivationService serviceWithTheRealLimiter() {
         return new AccountDeactivationService(userRepository, refreshTokenRepository, caregiverLinkRepository,
-                appointmentRepository, passwordEncoder, new LoginAttemptService(Clock.fixed(INSTANT, ZONE)),
-                Clock.fixed(INSTANT, ZONE));
+                caregiverRequestRepository, appointmentRepository, passwordEncoder,
+                new LoginAttemptService(Clock.fixed(INSTANT, ZONE)), Clock.fixed(INSTANT, ZONE));
     }
 
     private void assertWrongPassword(AccountDeactivationService limited, String ip, int times) {
@@ -276,7 +344,8 @@ class AccountDeactivationServiceTest {
         assertThatThrownBy(() -> service.deactivate(principal, PASSWORD, IP))
                 .satisfies(e -> assertError(e, HttpStatus.UNAUTHORIZED, RefreshTokenService.INVALID_SESSION));
 
-        verifyNoInteractions(refreshTokenRepository, caregiverLinkRepository, appointmentRepository);
+        verifyNoInteractions(refreshTokenRepository, caregiverLinkRepository, caregiverRequestRepository,
+                appointmentRepository);
         verify(loginAttemptService, never()).recordSuccess(anyString());
         verify(loginAttemptService, never()).recordFailure(anyString());
     }
