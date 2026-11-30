@@ -206,6 +206,8 @@ CREATE TABLE medical_appointment (
 CREATE TABLE medical_history (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     patient_id UUID NOT NULL REFERENCES "user"(id),
+    -- quien cargo la entrada; NULL en las anteriores a esta columna
+    author_id UUID REFERENCES "user"(id),
     diagnosis VARCHAR(255) NOT NULL,
     notes TEXT,
     record_date TIMESTAMP NOT NULL,

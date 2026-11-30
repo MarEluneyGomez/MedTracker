@@ -1,6 +1,7 @@
 package com.medtracker.medtracker.dto;
 
 import com.medtracker.medtracker.model.MedicalHistory;
+import com.medtracker.medtracker.model.User;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.NoArgsConstructor;
@@ -22,6 +23,10 @@ public class MedicalHistoryDTO {
     private String diagnosis;
     private String notes;
     private LocalDateTime recordDate;
+    // Los tres van null si la entrada no tiene autor
+    private UUID authorId;
+    private String authorName;
+    private User.Role authorRole;
 
     // Constructor auxiliar para mapear desde la entidad
     public MedicalHistoryDTO(MedicalHistory history) {
@@ -30,5 +35,12 @@ public class MedicalHistoryDTO {
         this.diagnosis = history.getDiagnosis();
         this.notes = history.getNotes();
         this.recordDate = history.getRecordDate();
+        User author = history.getAuthor();
+        if (author != null) {
+            this.authorId = author.getId();
+            this.authorName = author.getName();
+            // No es el rol actual del usuario: dice si escribió el propio paciente o un médico
+            this.authorRole = author.getId().equals(this.patientId) ? User.Role.PATIENT : User.Role.DOCTOR;
+        }
     }
 }
