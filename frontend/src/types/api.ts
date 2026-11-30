@@ -14,6 +14,7 @@ export type DoctorLicense = {
 export type DoctorRequest = DoctorLicense & {
   status: DoctorRequestStatus;
   requestedAt: string;
+  rejectionReason?: string | null;
 };
 
 export type User = {
@@ -88,6 +89,27 @@ export type CaregiverLink = {
   updatedAt: string;
 };
 
+export type CaregiverRequestStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED';
+
+export type CaregiverSearchResult = {
+  id: string;
+  name: string;
+};
+
+export type IncomingCaregiverRequest = {
+  patientId: string;
+  patientName: string;
+  requestedAt: string;
+};
+
+export type OutgoingCaregiverRequest = {
+  caregiverId: string;
+  caregiverName: string;
+  status: CaregiverRequestStatus;
+  requestedAt: string;
+  respondedAt: string | null;
+};
+
 export type AppointmentStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED';
 
 export type MedicalAppointment = {
@@ -121,4 +143,7 @@ export type MedicalHistory = {
   diagnosis: string;
   notes: string | null;
   recordDate: string;
+  authorId?: string | null;
+  authorName?: string | null;
+  authorRole?: UserRole | null;
 };

@@ -10,6 +10,10 @@ import {
   useDoctorRequestNotice,
 } from '../context/DoctorRequestNoticeContext';
 import {
+  MedicalHistoryNoticeProvider,
+  useMedicalHistoryNotice,
+} from '../context/MedicalHistoryNoticeContext';
+import {
   PendingAppointmentsProvider,
   usePendingAppointments,
 } from '../context/PendingAppointmentsContext';
@@ -23,9 +27,11 @@ const Tab = createBottomTabNavigator();
 export default function PatientTabs() {
   return (
     <DoctorRequestNoticeProvider>
-      <PendingAppointmentsProvider>
-        <PatientTabNavigator />
-      </PendingAppointmentsProvider>
+      <MedicalHistoryNoticeProvider>
+        <PendingAppointmentsProvider>
+          <PatientTabNavigator />
+        </PendingAppointmentsProvider>
+      </MedicalHistoryNoticeProvider>
     </DoctorRequestNoticeProvider>
   );
 }
@@ -36,6 +42,8 @@ function PatientTabNavigator() {
   usePushTokenRegistration();
   const { hasRejectionNotice } = useDoctorRequestNotice();
   const { awaitingConfirmationCount } = usePendingAppointments();
+  const { unseenHistoryCount } = useMedicalHistoryNotice();
+  const profileNoticeCount = unseenHistoryCount + (hasRejectionNotice ? 1 : 0);
   return (
     <Tab.Navigator
       screenOptions={{
@@ -98,8 +106,11 @@ function PatientTabNavigator() {
         component={ProfileStack}
         options={{
           title: 'Perfil',
-          tabBarBadge: hasRejectionNotice ? 1 : undefined,
-          tabBarAccessibilityLabel: hasRejectionNotice ? 'Perfil, tenés un aviso' : undefined,
+          tabBarBadge: profileNoticeCount > 0 ? profileNoticeCount : undefined,
+          tabBarAccessibilityLabel:
+            profileNoticeCount > 0
+              ? `Perfil, tenés ${profileNoticeCount === 1 ? 'un aviso' : `${profileNoticeCount} avisos`}`
+              : undefined,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="person-outline" color={color} size={size} />
           ),

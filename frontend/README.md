@@ -18,7 +18,7 @@ Las dos pantallas usan el backend real, así que necesitan el backend corriendo 
 
 - **Registro** (`POST /users/register`): pide nombre, email, contraseña (con su repetición) y rol, y valida los datos antes de enviarlos. La contraseña sigue la misma regla que el backend: entre 8 y 72 caracteres, con al menos una letra y un número. El registro no devuelve token, así que después la app inicia sesión sola con los mismos datos. Quien elige "Médico" completa además su matrícula y la cuenta se crea como paciente con el pedido ya enviado (ver [Pedido para ser médico](#pedido-para-ser-médico)).
 - **Inicio de sesión** (`POST /auth/login`): el backend devuelve un token de acceso (JWT, 24 horas) y uno de renovación (48 horas sin uso), junto con el usuario. Después de 5 intentos fallidos con el mismo email, lo bloquea por 15 minutos.
-- **Cerrar sesión** (`POST /auth/logout`): además de borrar la sesión del dispositivo, anula el token de renovación en el servidor.
+- **Cerrar sesión** (`POST /auth/logout`): el botón de Perfil está en rojo, para distinguirlo de los demás. Además de borrar la sesión del dispositivo, anula el token de renovación en el servidor.
 
 El token de acceso se manda en cada pedido como `Authorization: Bearer <token>` (lo agrega `src/services/api.ts`); sin él, todos los endpoints salvo el login, el registro y la renovación responden 401. Cuando vence, la app pide un par nuevo con `POST /auth/refresh` y reintenta el pedido sin que el usuario se entere. Si fallan varios pedidos a la vez, se renueva una sola vez, porque el backend toma un token de renovación usado dos veces como robado y cierra todas las sesiones. Solo si la renovación es rechazada (por ejemplo, tras 48 horas sin usar la app), la app cierra la sesión, avisa "Tu sesión expiró" y vuelve a la bienvenida. Sin conexión la sesión no se cierra.
 
@@ -34,7 +34,7 @@ Mientras la app corre en modo desarrollo, la pantalla de inicio de sesión muest
 
 La sesión (usuario y tokens) se guarda cifrada en el dispositivo (`expo-secure-store`), así que se mantiene al cerrar y volver a abrir la app.
 
-**Eliminar la cuenta** (paciente y cuidador): desde Perfil, el enlace "Eliminar mi cuenta" (texto chico al pie, lejos de "Cerrar sesión", para que una persona mayor no lo toque sin querer ni lo confunda con salir de la app) abre una pantalla que explica qué se pierde y pide la contraseña actual, con una última confirmación (`POST /users/me/deactivate`). Es irreversible: el backend cancela las citas (también las pasadas), quita los vínculos con cuidadores, revoca todas las sesiones y no libera el email; los tratamientos, las tomas y el historial médico se conservan. Si sale bien, la app cierra la sesión local (borra los datos guardados y cancela las notificaciones) y vuelve a la bienvenida. Una contraseña incorrecta (403) o demasiados intentos (429) muestran el mensaje del backend sin cerrar la sesión. El médico no ve la opción: lo da de baja un operador, igual que el alta.
+**Eliminar la cuenta** (paciente y tutor): desde Perfil, el enlace "Eliminar mi cuenta" (texto chico al pie, lejos de "Cerrar sesión", para que una persona mayor no lo toque sin querer ni lo confunda con salir de la app) abre una pantalla que explica qué se pierde y pide la contraseña actual, con una última confirmación (`POST /users/me/deactivate`). Es irreversible: el backend cancela las citas (también las pasadas), quita los vínculos con tutores, revoca todas las sesiones y no libera el email; los tratamientos, las tomas y el historial médico se conservan. Si sale bien, la app cierra la sesión local (borra los datos guardados y cancela las notificaciones) y vuelve a la bienvenida. Una contraseña incorrecta (403) o demasiados intentos (429) muestran el mensaje del backend sin cerrar la sesión. El médico no ve la opción: lo da de baja un operador, igual que el alta.
 
 ## Pedido para ser médico
 
@@ -43,9 +43,9 @@ El backend no deja registrarse como médico: un paciente pide serlo con su espec
 - **En el registro:** al elegir "Médico" aparece el formulario de matrícula. La app crea la cuenta como paciente, inicia sesión y envía el pedido. Si la cuenta se crea pero el pedido no se puede enviar, la persona entra igual y se le avisa que puede reenviarlo desde Perfil.
 - **Desde Perfil > "Quiero ser médico"** (solo pacientes).
 
-El formulario pide especialidad, tipo de matrícula (nacional o provincial), la provincia si es provincial (de una lista de 24 con buscador, sin tildes ni mayúsculas) y el número dos veces. Valida lo mismo que el backend antes de enviar y muestra un resumen para confirmar los datos. Un aviso explica que, si lo aprueban, la cuenta pasa a ser solo de médico: se cancelan sus citas como paciente y deja de ver sus tratamientos y tomas.
+El formulario pide especialidad, tipo de matrícula (nacional o provincial), la provincia si es provincial (de una lista de 24 con buscador, sin tildes ni mayúsculas) y el número dos veces. Valida lo mismo que el backend antes de enviar y muestra un resumen para confirmar los datos. Un aviso explica que, si lo aprueban, la cuenta pasa a ser solo de médico: se cancelan sus citas como paciente, se quitan sus tutores y deja de ver sus tratamientos y tomas.
 
-La pantalla muestra el estado del pedido, que viene en el perfil propio (`GET /users/{id}`): en revisión (se pueden corregir los datos, y el pedido se vuelve a revisar con los nuevos) o rechazado (se puede corregir y reenviar). Cuando un pedido pasa a rechazado aparece un aviso en la pestaña Perfil y en el botón "Quiero ser médico", que se va al abrir la pantalla; el teléfono recuerda qué rechazo ya se vio.
+La pantalla muestra el estado del pedido, que viene en el perfil propio (`GET /users/{id}`): en revisión (se pueden corregir los datos, y el pedido se vuelve a revisar con los nuevos) o rechazado (muestra el motivo que dejó el operador, si dejó uno, y se puede corregir y reenviar). Cuando un pedido pasa a rechazado aparece un aviso en la pestaña Perfil y en el botón "Quiero ser médico", que se va al abrir la pantalla; el teléfono recuerda qué rechazo ya se vio.
 
 **Cambio de rol:** la app vuelve a pedir el perfil al abrirse, al volver a primer plano y al entrar a la pantalla. Como el rol viaja en el token, si cambió renueva la sesión para obtener uno nuevo, y la app pasa sola a las pestañas de médico. En su Perfil, el médico aprobado ve su especialidad y su matrícula.
 
@@ -99,16 +99,21 @@ Cubre CU-07, RF-08 y RF-09. La pestaña Historial trae todas las tomas del usuar
 
 Cuentan las tomas ya marcadas, aunque se hayan marcado antes de hora, y las pendientes cuya hora ya pasó: una toma que todavía no toca no es un incumplimiento. El backend no devuelve las tomas de tratamientos o recordatorios eliminados, así que no aparecen en el historial; las de tratamientos completados sí. El cálculo se hace en la app (`src/utils/adherence.ts`), así que cambiar de período no vuelve a pedir datos.
 
-## Cuidadores
+## Tutores
 
-El cuidador (tutor) ve en la pestaña **Pacientes** a los pacientes vinculados con él (`GET /caregiver-links/caregiver/{id}`, con el nombre de cada uno del perfil reducido). Al tocar uno se abre, encima, una pantalla con su nombre arriba y sus pestañas **Hoy, Tratamientos e Historial**: las mismas pantallas del paciente, con los datos de ese paciente. Puede hacer lo mismo que el paciente (marcar tomas, crear y editar tratamientos y horarios, ver la adherencia), como permite el backend (RN-08); no ve citas ni historial médico.
+El tutor ve en la pestaña **Pacientes** a los pacientes vinculados con él (`GET /caregiver-links/caregiver/{id}`, con el nombre de cada uno del perfil reducido). Al tocar uno se abre, encima, una pantalla con su nombre arriba y sus pestañas **Hoy, Tratamientos e Historial**: las mismas pantallas del paciente, con los datos de ese paciente. Puede hacer lo mismo que el paciente (marcar tomas, crear y editar tratamientos y horarios, ver la adherencia), como permite el backend (RN-08); no ve citas ni historial médico.
 
-- **Paciente activo:** las pantallas no usan el usuario de la sesión sino `useActivePatient()` (`src/context/ActivePatientContext.tsx`): el propio usuario, o el paciente elegido por el cuidador, que lo provee `ActivePatientProvider` en sus pestañas.
-- **Historial:** para un cuidador `GET /doses` trae las tomas de todos sus pacientes, así que se filtran las del paciente elegido a través de sus tratamientos.
-- **Notificaciones:** se programan solo para el propio paciente; lo que hace un cuidador no programa recordatorios en su celular.
-- **Textos:** en tercera persona para el cuidador ("Tomó 1 de 3", "La tomó").
-- **Quitar un vínculo:** lo puede hacer cualquiera de los dos (`DELETE /caregiver-links/{caregiverId}/{patientId}`), siempre con confirmación. El paciente, desde Perfil > "Mis tutores", ve a sus cuidadores (`GET /caregiver-links/patient/{id}`) con lo que pueden y no pueden ver, y puede quitar a cualquiera. El cuidador, desde su lista de pacientes, puede "Dejar de cuidar" a uno.
-- **Agregar un cuidador** desde la app queda pendiente: el backend pide el id del cuidador, y falta poder hacerlo por email.
+- **Paciente activo:** las pantallas no usan el usuario de la sesión sino `useActivePatient()` (`src/context/ActivePatientContext.tsx`): el propio usuario, o el paciente elegido por el tutor, que lo provee `ActivePatientProvider` en sus pestañas.
+- **Historial:** para un tutor `GET /doses` trae las tomas de todos sus pacientes, así que se filtran las del paciente elegido a través de sus tratamientos.
+- **Notificaciones:** se programan solo para el propio paciente; lo que hace un tutor no programa recordatorios en su celular.
+- **Textos:** en tercera persona para el tutor ("Tomó 1 de 3", "La tomó").
+- **Vincular a un tutor:** el vínculo nace de una solicitud del paciente que el tutor acepta (`/caregiver-requests`). Mientras está pendiente, el tutor no ve nada del paciente.
+  - El paciente, desde Perfil > "Mis tutores" > **Agregar tutor**, escribe el email con el que el tutor creó su cuenta (`POST /caregiver-requests/caregiver-search`, que devuelve solo el nombre, nunca el email) y le envía la solicitud (`POST /caregiver-requests`). Si el email cambia, el resultado anterior desaparece, así no queda el nombre de otra persona con el botón de enviar.
+  - En "Mis tutores" ve sus **Solicitudes enviadas** (`GET /caregiver-requests/outgoing`): las pendientes, que puede cancelar con confirmación (`DELETE /caregiver-requests/{caregiverId}`), y las rechazadas, que puede volver a enviar.
+  - El tutor ve las **Solicitudes nuevas** arriba de su lista de pacientes (`GET /caregiver-requests/incoming`) y las acepta (`PUT /caregiver-requests/{patientId}/accept`) o las rechaza con confirmación (`PUT /caregiver-requests/{patientId}/reject`). Al aceptar, el paciente pasa a su lista.
+  - **Aviso de solicitudes nuevas:** la pestaña Pacientes del tutor muestra cuántas hay. Se actualiza al abrir la app, al volver a primer plano y cada vez que la lista carga, acepta o rechaza.
+  - El backend permite 10 búsquedas y 5 envíos cada 15 minutos por paciente; al pasarse, la app muestra su mensaje.
+- **Quitar un vínculo:** lo puede hacer cualquiera de los dos (`DELETE /caregiver-links/{caregiverId}/{patientId}`), siempre con confirmación. El paciente, desde Perfil > "Mis tutores", ve a sus tutores (`GET /caregiver-links/patient/{id}`) con lo que pueden y no pueden ver, y puede quitar a cualquiera. El tutor, desde su lista de pacientes, puede "Dejar de cuidar" a uno.
 
 ## Citas
 
@@ -125,9 +130,13 @@ El médico ve la misma pestaña con sus citas, solo las que tiene como médico (
 
 ## Historial médico
 
-Cubre RF-13 y CU-10. Desde Perfil, el paciente abre "Mi historial médico": los diagnósticos y observaciones que cargó su médico (`GET /medical-histories/patient/{id}`), del más reciente al más viejo, con la fecha. Es de solo lectura: el historial lo carga el médico, al que el backend le da acceso solo con una cita confirmada por el paciente. El botón aparece solo para pacientes.
+Cubre RF-13 y CU-10. Desde Perfil, el paciente abre "Mi historial médico": los diagnósticos y observaciones que cargó su médico (`GET /medical-histories/patient/{id}`), del más reciente al más viejo, con la fecha. Es de solo lectura: el historial lo carga el médico, al que el backend le da acceso solo con una cita confirmada por el paciente. El botón aparece solo para pacientes. El backend también deja que el paciente cargue entradas en su propio historial, pero la app no lo ofrece, para que el historial siga siendo lo que cargaron los médicos.
 
-El médico tiene la pestaña **Pacientes**: los pacientes con al menos una cita confirmada con él (no hay una relación "es mi paciente" aparte de las citas), en orden alfabético. Al tocar uno se abre su historial, con la misma pantalla, y el botón **Agregar registro** (`POST /medical-histories/register`): fecha (no futura), diagnóstico (obligatorio, hasta 255 caracteres) y observaciones (opcional, hasta 5000).
+Cada entrada dice quién la cargó (`authorName` y `authorRole`): "Cargado por" y el nombre del médico, "Cargado por vos" si la cargó quien la está viendo, o "Cargado por el paciente". Las entradas anteriores a que el backend guardara el autor vienen sin él y no muestran esa línea. Un médico ve también las entradas que cargaron otros médicos del paciente, con su nombre.
+
+**Aviso de registros nuevos:** cuando un médico carga una entrada, el paciente ve un número en la pestaña Perfil (sumado al aviso de pedido de médico rechazado, si lo hay), un punto rojo en "Mi historial médico" y la etiqueta **Nuevo** en cada entrada que todavía no vio. El backend no guarda qué leyó cada uno, así que el teléfono recuerda los ids de las entradas ya vistas (`src/services/medicalHistoryNotice.ts`): se revisa al abrir la app y al volver a primer plano, y al abrir el historial se marcan todas como vistas. La primera vez se toman como vistas las que ya había, para no avisar de golpe por registros viejos. Como se guarda en cada teléfono, al entrar desde otro vuelve a avisar, y no hay notificación push.
+
+El médico tiene la pestaña **Pacientes**: los pacientes con al menos una cita confirmada con él (no hay una relación "es mi paciente" aparte de las citas), en orden alfabético, con un buscador arriba que filtra por nombre o email mientras se escribe (sin tildes ni mayúsculas). Al tocar uno se abre su historial, con la misma pantalla, y el botón **Agregar registro** (`POST /medical-histories/register`): fecha (no futura), diagnóstico (obligatorio, hasta 255 caracteres) y observaciones (opcional, hasta 5000).
 
 ## Notificaciones
 
@@ -143,6 +152,7 @@ Cubre RF-06 con notificaciones locales: el celular avisa cada toma a su hora ("R
 - **Permiso:** se pide la primera vez que se programan. Si la persona lo niega, la app funciona igual, sin avisos. En Android las notificaciones van en el canal "Recordatorios de medicación" (`dose-reminders`), con importancia alta para que suenen y aparezcan arriba de la pantalla, y con un sonido propio (`assets/sounds/recordatorio.wav`, de [Mixkit](https://mixkit.co/free-sound-effects/notification/), con licencia de uso libre sin atribución, recortado a 3 segundos). Android no deja cambiar el sonido de un canal ya creado, por eso un sonido nuevo requiere otro id de canal.
 - **Ícono:** el de la app es una cápsula sobre el violeta de la app; el de las notificaciones es su silueta, que Android pinta de un solo color.
 - **Push de respaldo:** el backend manda un push ("Tenés una toma pendiente") si la toma sigue pendiente 15 minutos después. Para eso la app manda el token del dispositivo con `PUT /users/me/fcm-token` al entrar, al volver a primer plano y cuando Firebase lo cambia (`src/hooks/usePushTokenRegistration.ts`); el backend lo borra al cerrar sesión. Usa el token nativo de Firebase, así que por ahora funciona solo en Android. Los push llegan al mismo canal que las notificaciones locales (`defaultChannel` en `app.json`).
+- **Aviso al tutor:** el mismo push de respaldo le llega a cada tutor vinculado, como "A Ana Pérez le falta una toma", sin el medicamento. Por eso el tutor también pide el permiso de notificaciones y manda su token al entrar. Al tocar el aviso (`type=DOSE_REMINDER_CAREGIVER`) se abre ese paciente en su pestaña Hoy; el aviso no trae el nombre, así que se busca con `patientId`, y si falla se abre la lista de pacientes (`src/hooks/useOpenPatientOnCaregiverNotificationTap.ts`).
 - **Configuración de Firebase:** la app necesita el `google-services.json` del proyecto de Firebase. Como el repo es público, no se versiona: en EAS está como archivo secreto (`GOOGLE_SERVICES_JSON`) y `app.config.js` lo toma de ahí, o de `frontend/google-services.json` en la PC.
 - **A horario exacto en Android:** sin el permiso de alarmas exactas, Android trata los avisos como aproximados y puede entregarlos hasta una hora tarde, y algunas marcas los demoran más para ahorrar batería. Por eso la app declara `USE_EXACT_ALARM` (Android 13 o superior, se concede al instalar) y `SCHEDULE_EXACT_ALARM` (Android 12) y programa cada aviso como alarma (`delivery: 'alarmClock'`), que el sistema no posterga. Probado en un Xiaomi: llega a horario con la app cerrada y el teléfono bloqueado.
 
@@ -170,7 +180,7 @@ frontend/
 ├── assets/                 # Íconos de la app y de las notificaciones
 │   └── sounds/             # Sonido de las notificaciones (recordatorio.wav)
 ├── src/
-│   ├── screens/            # Pantallas (bienvenida, login, registro, hoy, tratamientos y su formulario, horarios y su formulario, historial, citas y su formulario, historial médico y su formulario, pacientes del médico y del cuidador, cuidadores del paciente, pedido para ser médico, pestañas de cada rol, perfil y baja de la cuenta)
+│   ├── screens/            # Pantallas (bienvenida, login, registro, hoy, tratamientos y su formulario, horarios y su formulario, historial, citas y su formulario, historial médico y su formulario, pacientes del médico y del tutor, tutores del paciente y agregar un tutor, pedido para ser médico, pestañas de cada rol, perfil y baja de la cuenta)
 │   ├── components/         # Componentes reutilizables
 │   │   ├── AppButton, Screen, TextField, Logo
 │   │   ├── EmptyState # Mensaje centrado con ícono cuando una lista está vacía
@@ -183,15 +193,17 @@ frontend/
 │   │   ├── AppointmentCard # Una cita con el médico o el paciente, su estado y acciones
 │   │   ├── DoctorPicker # Buscador de médicos para agendar una cita, con su especialidad y matrícula
 │   │   ├── DoctorRequestFields, ProvincePicker # Formulario de matrícula y desplegable de provincias con buscador
+│   │   ├── SentCaregiverRequestCard, IncomingCaregiverRequestCard # Solicitud de tutor enviada por el paciente y recibida por el tutor
 │   │   └── OfflineBanner # Aviso de que se muestran datos guardados (dentro de Screen)
 │   ├── navigation/         # RootNavigator, pestañas de cada rol, TreatmentsStack, AppointmentsStack, ProfileStack, DoctorPatientsStack, CaregiverStack y las pestañas del paciente elegido (CaregiverPatientTabs), headerOptions y lista de pantallas (types.ts)
-│   ├── context/            # AuthContext (sesión), ActivePatientContext (de qué paciente son los datos), DoctorRequestNoticeContext (aviso de pedido de médico rechazado) y PendingAppointmentsContext (cantidad de citas por confirmar)
+│   ├── context/            # AuthContext (sesión), ActivePatientContext (de qué paciente son los datos), DoctorRequestNoticeContext (aviso de pedido de médico rechazado), MedicalHistoryNoticeContext (cantidad de registros del historial médico sin ver), PendingAppointmentsContext (cantidad de citas por confirmar) e IncomingCaregiverRequestsContext (cantidad de solicitudes de tutor recibidas)
 │   ├── hooks/
 │   │   ├── useDoseNotificationsSync.ts # Recalcula las notificaciones al entrar y al volver a primer plano
 │   │   ├── useFlashScrollIndicators.ts # Muestra la barra de scroll al abrir una lista en iOS
 │   │   ├── useOfflineDataSavedAt.ts # Fecha de los datos guardados que se muestran sin conexión
 │   │   ├── useOpenTodayOnNotificationTap.ts # Al tocar una notificación abre Hoy; con "La tomé" además marca la toma
-│   │   └── usePushTokenRegistration.ts # Manda el token de push al backend al entrar, al volver a primer plano y si cambia
+│   │   ├── useOpenPatientOnCaregiverNotificationTap.ts # Al tocar el aviso de toma pendiente, el tutor abre a ese paciente
+│   │   └── usePushTokenRegistration.ts # Pide el permiso al entrar y manda el token de push al backend al entrar, al volver a primer plano y si cambia
 │   ├── services/
 │   │   ├── api.ts          # Cliente HTTP: token en cada pedido, renovación de la sesión, copias sin conexión y errores (ApiError)
 │   │   ├── auth.ts         # Login, registro, renovación, cierre y guardado de la sesión, y baja de la cuenta
@@ -204,11 +216,13 @@ frontend/
 │   │   ├── doseNotifications.ts # Qué notificaciones programar según las tomas que vienen
 │   │   ├── pushToken.ts    # Token de push del dispositivo para el backend
 │   │   ├── appointments.ts # Citas: listar, agendar, confirmar y cancelar, médicos y pacientes con cita confirmada
-│   │   ├── caregiverLinks.ts # Vínculos cuidador-paciente: listar de cada lado y quitar
+│   │   ├── caregiverLinks.ts # Vínculos tutor-paciente: listar de cada lado y quitar
+│   │   ├── caregiverRequests.ts # Solicitudes de vínculo con un tutor: buscar por email, enviar, cancelar, aceptar y rechazar
 │   │   ├── medicalHistory.ts # Historial médico: ver y cargar registros
 │   │   ├── medications.ts  # Catálogo de medicamentos
 │   │   ├── users.ts        # Perfil propio, perfil reducido de otro usuario y pedido para ser médico
 │   │   ├── doctorRequestNotice.ts # Qué rechazo del pedido de médico ya se vio
+│   │   ├── medicalHistoryNotice.ts # Qué registros del historial médico ya se vieron
 │   │   ├── reminders.ts    # Recordatorios y sincronización de horarios
 │   │   └── treatments.ts   # Tratamientos: alta, edición, completar y baja
 │   ├── types/              # Tipos de los DTOs del backend

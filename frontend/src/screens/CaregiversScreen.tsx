@@ -1,19 +1,38 @@
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, StyleSheet, Text, View } from 'react-native';
 import AppButton from '../components/AppButton';
 import EmptyState from '../components/EmptyState';
 import Screen from '../components/Screen';
+import SentCaregiverRequestCard from '../components/SentCaregiverRequestCard';
 import { useAuth } from '../context/AuthContext';
 import { useFlashScrollIndicators } from '../hooks/useFlashScrollIndicators';
+import type { ProfileStackParamList } from '../navigation/types';
 import { ApiError } from '../services/api';
 import { getPatientCaregivers, removeCaregiverLink } from '../services/caregiverLinks';
+import {
+  cancelCaregiverRequest,
+  getOutgoingCaregiverRequests,
+  sendCaregiverRequest,
+} from '../services/caregiverRequests';
 import { colors } from '../theme/colors';
-import type { UserSummary } from '../types/api';
+import type { OutgoingCaregiverRequest, UserSummary } from '../types/api';
+
+function sortRequests(requests: OutgoingCaregiverRequest[]): OutgoingCaregiverRequest[] {
+  return [...requests].sort((a, b) => {
+    if (a.status !== b.status) {
+      return a.status === 'PENDING' ? -1 : 1;
+    }
+    return b.requestedAt.localeCompare(a.requestedAt);
+  });
+}
 
 export default function CaregiversScreen() {
   const { user } = useAuth();
+  const navigation = useNavigation<NativeStackNavigationProp<ProfileStackParamList>>();
   const [caregivers, setCaregivers] = useState<UserSummary[]>([]);
+  const [requests, setRequests] = useState<OutgoingCaregiverRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,8 +44,12 @@ export default function CaregiversScreen() {
       return;
     }
     try {
-      const linked = await getPatientCaregivers(user.id);
+      const [linked, sent] = await Promise.all([
+        getPatientCaregivers(user.id),
+        getOutgoingCaregiverRequests(),
+      ]);
       setCaregivers([...linked].sort((a, b) => a.name.localeCompare(b.name)));
+      setRequests(sortRequests(sent));
       setError(null);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'No se pudieron cargar tus tutores.');
@@ -78,6 +101,46 @@ export default function CaregiversScreen() {
     }
   }
 
+  function confirmCancelRequest(request: OutgoingCaregiverRequest) {
+    Alert.alert(
+      'Cancelar solicitud',
+      `¿Cancelar la solicitud que le enviaste a ${request.caregiverName}?`,
+      [
+        { text: 'Volver', style: 'cancel' },
+        {
+          text: 'Cancelar solicitud',
+          style: 'destructive',
+          onPress: () => handleCancelRequest(request),
+        },
+      ],
+    );
+  }
+
+  async function handleCancelRequest(request: OutgoingCaregiverRequest) {
+    setBusyId(request.caregiverId);
+    try {
+      await cancelCaregiverRequest(request.caregiverId);
+      setRequests((current) => current.filter((item) => item.caregiverId !== request.caregiverId));
+    } catch (e) {
+      Alert.alert('No se pudo cancelar', e instanceof ApiError ? e.message : 'Intentá de nuevo.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleResendRequest(request: OutgoingCaregiverRequest) {
+    setBusyId(request.caregiverId);
+    try {
+      await sendCaregiverRequest(request.caregiverId);
+      await load();
+      Alert.alert('Solicitud enviada', `${request.caregiverName} la va a ver en su cuenta.`);
+    } catch (e) {
+      Alert.alert('No se pudo enviar', e instanceof ApiError ? e.message : 'Intentá de nuevo.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   if (loading) {
     return (
       <Screen hasHeader>
@@ -116,6 +179,29 @@ export default function CaregiversScreen() {
               Pueden ver y gestionar tus tratamientos y tus tomas. No ven tus citas ni tu historial
               médico.
             </Text>
+            <View style={styles.addButton}>
+              <AppButton
+                title="Agregar tutor"
+                onPress={() => navigation.navigate('AddCaregiver')}
+              />
+            </View>
+            {requests.length > 0 ? (
+              <>
+                <Text style={styles.sectionTitle}>Solicitudes enviadas</Text>
+                <View style={styles.requests}>
+                  {requests.map((request) => (
+                    <SentCaregiverRequestCard
+                      key={request.caregiverId}
+                      request={request}
+                      busy={busyId === request.caregiverId}
+                      onCancel={() => confirmCancelRequest(request)}
+                      onResend={() => handleResendRequest(request)}
+                    />
+                  ))}
+                </View>
+                <Text style={styles.sectionTitle}>Tus tutores</Text>
+              </>
+            ) : null}
           </View>
         }
         ListEmptyComponent={
@@ -162,6 +248,19 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 15,
     color: colors.textSecondary,
+  },
+  addButton: {
+    marginTop: 12,
+  },
+  sectionTitle: {
+    marginTop: 16,
+    marginBottom: 4,
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: colors.text,
+  },
+  requests: {
+    gap: 12,
   },
   message: {
     fontSize: 16,

@@ -2,6 +2,7 @@ import * as Notifications from 'expo-notifications';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import { useAuth } from '../context/AuthContext';
+import { ensureNotificationPermission } from '../services/notifications';
 import { registerPushToken, sendPushToken } from '../services/pushToken';
 
 export function usePushTokenRegistration() {
@@ -15,7 +16,9 @@ export function usePushTokenRegistration() {
     const register = () => {
       registerPushToken().catch(() => undefined);
     };
-    register();
+    ensureNotificationPermission()
+      .catch(() => false)
+      .then(register);
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         register();

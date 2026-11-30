@@ -55,13 +55,25 @@ const STATUS_INFO: Record<DoctorRequestStatus, StatusInfo> = {
   },
 };
 
-function RequestStatusBanner({ status }: { status: DoctorRequestStatus }) {
+type RequestStatusBannerProps = {
+  status: DoctorRequestStatus;
+  rejectionReason?: string | null;
+};
+
+function RequestStatusBanner({ status, rejectionReason }: RequestStatusBannerProps) {
   const { title, description, icon, color, background } = STATUS_INFO[status];
+  const reason = status === 'REJECTED' ? rejectionReason?.trim() : undefined;
   return (
     <View style={[styles.status, { backgroundColor: colors[background] }]}>
       <Ionicons name={icon} size={28} color={colors[color]} />
       <View style={styles.statusBody}>
         <Text style={styles.statusTitle}>{title}</Text>
+        {reason ? (
+          <Text style={styles.statusText}>
+            <Text style={styles.reasonLabel}>Motivo: </Text>
+            {reason}
+          </Text>
+        ) : null}
         <Text style={styles.statusText}>{description}</Text>
       </View>
     </View>
@@ -164,7 +176,8 @@ export default function DoctorRequestScreen() {
               <Ionicons name="alert-circle-outline" size={24} color={colors.warning} />
               <Text style={styles.warningText}>
                 Si te aprueban, tu cuenta pasa a ser solo de médico: se cancelan tus citas como
-                paciente y dejás de ver tus tratamientos y tus tomas en la app.
+                paciente, se quitan tus tutores y dejás de ver tus tratamientos y tus tomas en la
+                app.
               </Text>
             </View>
             {request?.status === 'PENDING' ? (
@@ -183,7 +196,10 @@ export default function DoctorRequestScreen() {
           </>
         ) : (
           <>
-            <RequestStatusBanner status={request.status} />
+            <RequestStatusBanner
+              status={request.status}
+              rejectionReason={request.rejectionReason}
+            />
             <View style={styles.details}>
               <Text style={styles.detailLabel}>Especialidad</Text>
               <Text style={styles.detailValue}>{request.specialty}</Text>
@@ -262,6 +278,9 @@ const styles = StyleSheet.create({
   statusText: {
     fontSize: 16,
     color: colors.text,
+  },
+  reasonLabel: {
+    fontWeight: 'bold',
   },
   details: {
     gap: 4,
