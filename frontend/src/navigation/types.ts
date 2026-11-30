@@ -17,6 +17,7 @@ export type ProfileStackParamList = {
   MedicalHistory: undefined;
   DeactivateAccount: undefined;
   Caregivers: undefined;
+  AddCaregiver: undefined;
   DoctorRequest: undefined;
 };
 

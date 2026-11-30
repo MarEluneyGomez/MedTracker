@@ -88,6 +88,27 @@ export type CaregiverLink = {
   updatedAt: string;
 };
 
+export type CaregiverRequestStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED';
+
+export type CaregiverSearchResult = {
+  id: string;
+  name: string;
+};
+
+export type IncomingCaregiverRequest = {
+  patientId: string;
+  patientName: string;
+  requestedAt: string;
+};
+
+export type OutgoingCaregiverRequest = {
+  caregiverId: string;
+  caregiverName: string;
+  status: CaregiverRequestStatus;
+  requestedAt: string;
+  respondedAt: string | null;
+};
+
 export type AppointmentStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED';
 
 export type MedicalAppointment = {

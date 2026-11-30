@@ -1,4 +1,5 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import AddCaregiverScreen from '../screens/AddCaregiverScreen';
 import CaregiversScreen from '../screens/CaregiversScreen';
 import DeactivateAccountScreen from '../screens/DeactivateAccountScreen';
 import DoctorRequestScreen from '../screens/DoctorRequestScreen';
@@ -19,6 +20,11 @@ export default function ProfileStack() {
         options={backHeaderOptions}
       />
       <Stack.Screen name="Caregivers" component={CaregiversScreen} options={backHeaderOptions} />
+      <Stack.Screen
+        name="AddCaregiver"
+        component={AddCaregiverScreen}
+        options={backHeaderOptions}
+      />
       <Stack.Screen
         name="DoctorRequest"
         component={DoctorRequestScreen}

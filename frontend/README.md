@@ -34,7 +34,7 @@ Mientras la app corre en modo desarrollo, la pantalla de inicio de sesión muest
 
 La sesión (usuario y tokens) se guarda cifrada en el dispositivo (`expo-secure-store`), así que se mantiene al cerrar y volver a abrir la app.
 
-**Eliminar la cuenta** (paciente y cuidador): desde Perfil, el enlace "Eliminar mi cuenta" (texto chico al pie, lejos de "Cerrar sesión", para que una persona mayor no lo toque sin querer ni lo confunda con salir de la app) abre una pantalla que explica qué se pierde y pide la contraseña actual, con una última confirmación (`POST /users/me/deactivate`). Es irreversible: el backend cancela las citas (también las pasadas), quita los vínculos con cuidadores, revoca todas las sesiones y no libera el email; los tratamientos, las tomas y el historial médico se conservan. Si sale bien, la app cierra la sesión local (borra los datos guardados y cancela las notificaciones) y vuelve a la bienvenida. Una contraseña incorrecta (403) o demasiados intentos (429) muestran el mensaje del backend sin cerrar la sesión. El médico no ve la opción: lo da de baja un operador, igual que el alta.
+**Eliminar la cuenta** (paciente y tutor): desde Perfil, el enlace "Eliminar mi cuenta" (texto chico al pie, lejos de "Cerrar sesión", para que una persona mayor no lo toque sin querer ni lo confunda con salir de la app) abre una pantalla que explica qué se pierde y pide la contraseña actual, con una última confirmación (`POST /users/me/deactivate`). Es irreversible: el backend cancela las citas (también las pasadas), quita los vínculos con tutores, revoca todas las sesiones y no libera el email; los tratamientos, las tomas y el historial médico se conservan. Si sale bien, la app cierra la sesión local (borra los datos guardados y cancela las notificaciones) y vuelve a la bienvenida. Una contraseña incorrecta (403) o demasiados intentos (429) muestran el mensaje del backend sin cerrar la sesión. El médico no ve la opción: lo da de baja un operador, igual que el alta.
 
 ## Pedido para ser médico
 
@@ -99,16 +99,19 @@ Cubre CU-07, RF-08 y RF-09. La pestaña Historial trae todas las tomas del usuar
 
 Cuentan las tomas ya marcadas, aunque se hayan marcado antes de hora, y las pendientes cuya hora ya pasó: una toma que todavía no toca no es un incumplimiento. El backend no devuelve las tomas de tratamientos o recordatorios eliminados, así que no aparecen en el historial; las de tratamientos completados sí. El cálculo se hace en la app (`src/utils/adherence.ts`), así que cambiar de período no vuelve a pedir datos.
 
-## Cuidadores
+## Tutores
 
-El cuidador (tutor) ve en la pestaña **Pacientes** a los pacientes vinculados con él (`GET /caregiver-links/caregiver/{id}`, con el nombre de cada uno del perfil reducido). Al tocar uno se abre, encima, una pantalla con su nombre arriba y sus pestañas **Hoy, Tratamientos e Historial**: las mismas pantallas del paciente, con los datos de ese paciente. Puede hacer lo mismo que el paciente (marcar tomas, crear y editar tratamientos y horarios, ver la adherencia), como permite el backend (RN-08); no ve citas ni historial médico.
+El tutor ve en la pestaña **Pacientes** a los pacientes vinculados con él (`GET /caregiver-links/caregiver/{id}`, con el nombre de cada uno del perfil reducido). Al tocar uno se abre, encima, una pantalla con su nombre arriba y sus pestañas **Hoy, Tratamientos e Historial**: las mismas pantallas del paciente, con los datos de ese paciente. Puede hacer lo mismo que el paciente (marcar tomas, crear y editar tratamientos y horarios, ver la adherencia), como permite el backend (RN-08); no ve citas ni historial médico.
 
-- **Paciente activo:** las pantallas no usan el usuario de la sesión sino `useActivePatient()` (`src/context/ActivePatientContext.tsx`): el propio usuario, o el paciente elegido por el cuidador, que lo provee `ActivePatientProvider` en sus pestañas.
-- **Historial:** para un cuidador `GET /doses` trae las tomas de todos sus pacientes, así que se filtran las del paciente elegido a través de sus tratamientos.
-- **Notificaciones:** se programan solo para el propio paciente; lo que hace un cuidador no programa recordatorios en su celular.
-- **Textos:** en tercera persona para el cuidador ("Tomó 1 de 3", "La tomó").
-- **Quitar un vínculo:** lo puede hacer cualquiera de los dos (`DELETE /caregiver-links/{caregiverId}/{patientId}`), siempre con confirmación. El paciente, desde Perfil > "Mis tutores", ve a sus cuidadores (`GET /caregiver-links/patient/{id}`) con lo que pueden y no pueden ver, y puede quitar a cualquiera. El cuidador, desde su lista de pacientes, puede "Dejar de cuidar" a uno.
-- **Agregar un cuidador** desde la app queda pendiente: el backend pide el id del cuidador, y falta poder hacerlo por email.
+- **Paciente activo:** las pantallas no usan el usuario de la sesión sino `useActivePatient()` (`src/context/ActivePatientContext.tsx`): el propio usuario, o el paciente elegido por el tutor, que lo provee `ActivePatientProvider` en sus pestañas.
+- **Historial:** para un tutor `GET /doses` trae las tomas de todos sus pacientes, así que se filtran las del paciente elegido a través de sus tratamientos.
+- **Notificaciones:** se programan solo para el propio paciente; lo que hace un tutor no programa recordatorios en su celular.
+- **Textos:** en tercera persona para el tutor ("Tomó 1 de 3", "La tomó").
+- **Vincular a un tutor:** el vínculo nace de una solicitud del paciente que el tutor acepta (`/caregiver-requests`). Mientras está pendiente, el tutor no ve nada del paciente.
+  - El paciente, desde Perfil > "Mis tutores" > **Agregar tutor**, escribe el email con el que el tutor creó su cuenta (`POST /caregiver-requests/caregiver-search`, que devuelve solo el nombre, nunca el email) y le envía la solicitud (`POST /caregiver-requests`). Si el email cambia, el resultado anterior desaparece, así no queda el nombre de otra persona con el botón de enviar.
+  - En "Mis tutores" ve sus **Solicitudes enviadas** (`GET /caregiver-requests/outgoing`): las pendientes, que puede cancelar con confirmación (`DELETE /caregiver-requests/{caregiverId}`), y las rechazadas, que puede volver a enviar.
+  - El backend permite 10 búsquedas y 5 envíos cada 15 minutos por paciente; al pasarse, la app muestra su mensaje.
+- **Quitar un vínculo:** lo puede hacer cualquiera de los dos (`DELETE /caregiver-links/{caregiverId}/{patientId}`), siempre con confirmación. El paciente, desde Perfil > "Mis tutores", ve a sus tutores (`GET /caregiver-links/patient/{id}`) con lo que pueden y no pueden ver, y puede quitar a cualquiera. El tutor, desde su lista de pacientes, puede "Dejar de cuidar" a uno.
 
 ## Citas
 
@@ -170,7 +173,7 @@ frontend/
 ├── assets/                 # Íconos de la app y de las notificaciones
 │   └── sounds/             # Sonido de las notificaciones (recordatorio.wav)
 ├── src/
-│   ├── screens/            # Pantallas (bienvenida, login, registro, hoy, tratamientos y su formulario, horarios y su formulario, historial, citas y su formulario, historial médico y su formulario, pacientes del médico y del cuidador, cuidadores del paciente, pedido para ser médico, pestañas de cada rol, perfil y baja de la cuenta)
+│   ├── screens/            # Pantallas (bienvenida, login, registro, hoy, tratamientos y su formulario, horarios y su formulario, historial, citas y su formulario, historial médico y su formulario, pacientes del médico y del tutor, tutores del paciente y agregar un tutor, pedido para ser médico, pestañas de cada rol, perfil y baja de la cuenta)
 │   ├── components/         # Componentes reutilizables
 │   │   ├── AppButton, Screen, TextField, Logo
 │   │   ├── EmptyState # Mensaje centrado con ícono cuando una lista está vacía
@@ -183,6 +186,7 @@ frontend/
 │   │   ├── AppointmentCard # Una cita con el médico o el paciente, su estado y acciones
 │   │   ├── DoctorPicker # Buscador de médicos para agendar una cita, con su especialidad y matrícula
 │   │   ├── DoctorRequestFields, ProvincePicker # Formulario de matrícula y desplegable de provincias con buscador
+│   │   ├── SentCaregiverRequestCard # Solicitud de tutor enviada por el paciente
 │   │   └── OfflineBanner # Aviso de que se muestran datos guardados (dentro de Screen)
 │   ├── navigation/         # RootNavigator, pestañas de cada rol, TreatmentsStack, AppointmentsStack, ProfileStack, DoctorPatientsStack, CaregiverStack y las pestañas del paciente elegido (CaregiverPatientTabs), headerOptions y lista de pantallas (types.ts)
 │   ├── context/            # AuthContext (sesión), ActivePatientContext (de qué paciente son los datos), DoctorRequestNoticeContext (aviso de pedido de médico rechazado) y PendingAppointmentsContext (cantidad de citas por confirmar)
@@ -204,7 +208,8 @@ frontend/
 │   │   ├── doseNotifications.ts # Qué notificaciones programar según las tomas que vienen
 │   │   ├── pushToken.ts    # Token de push del dispositivo para el backend
 │   │   ├── appointments.ts # Citas: listar, agendar, confirmar y cancelar, médicos y pacientes con cita confirmada
-│   │   ├── caregiverLinks.ts # Vínculos cuidador-paciente: listar de cada lado y quitar
+│   │   ├── caregiverLinks.ts # Vínculos tutor-paciente: listar de cada lado y quitar
+│   │   ├── caregiverRequests.ts # Solicitudes de vínculo con un tutor: buscar por email, enviar, cancelar, aceptar y rechazar
 │   │   ├── medicalHistory.ts # Historial médico: ver y cargar registros
 │   │   ├── medications.ts  # Catálogo de medicamentos
 │   │   ├── users.ts        # Perfil propio, perfil reducido de otro usuario y pedido para ser médico
