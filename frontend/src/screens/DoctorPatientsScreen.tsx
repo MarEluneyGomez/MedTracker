@@ -6,6 +6,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from '
 import AppButton from '../components/AppButton';
 import EmptyState from '../components/EmptyState';
 import Screen from '../components/Screen';
+import TextField from '../components/TextField';
 import { useAuth } from '../context/AuthContext';
 import { useFlashScrollIndicators } from '../hooks/useFlashScrollIndicators';
 import type { DoctorPatientsStackParamList } from '../navigation/types';
@@ -13,6 +14,7 @@ import { ApiError } from '../services/api';
 import { getAppointments, getConfirmedPatients } from '../services/appointments';
 import { colors } from '../theme/colors';
 import type { UserSummary } from '../types/api';
+import { normalizeForSearch } from '../utils/text';
 
 export default function DoctorPatientsScreen() {
   const { user } = useAuth();
@@ -21,7 +23,17 @@ export default function DoctorPatientsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
   const listRef = useFlashScrollIndicators<FlatList<UserSummary>>(!loading);
+
+  const query = normalizeForSearch(search.trim());
+  const visiblePatients = query
+    ? patients.filter(
+        (patient) =>
+          normalizeForSearch(patient.name).includes(query) ||
+          normalizeForSearch(patient.email).includes(query),
+      )
+    : patients;
 
   async function load() {
     try {
@@ -80,18 +92,37 @@ export default function DoctorPatientsScreen() {
     <Screen>
       <FlatList
         ref={listRef}
-        data={patients}
+        data={visiblePatients}
         persistentScrollbar
+        keyboardShouldPersistTaps="handled"
         keyExtractor={(patient) => patient.id}
         refreshing={refreshing}
         onRefresh={handleRefresh}
         contentContainerStyle={styles.list}
-        ListHeaderComponent={<Text style={styles.title}>Mis pacientes</Text>}
+        ListHeaderComponent={
+          <View style={styles.header}>
+            <Text style={styles.title}>Mis pacientes</Text>
+            {patients.length > 0 ? (
+              <TextField
+                label="Buscar paciente"
+                icon="search"
+                placeholder="Nombre o email"
+                value={search}
+                onChangeText={setSearch}
+                autoCapitalize="none"
+              />
+            ) : null}
+          </View>
+        }
         ListEmptyComponent={
-          <EmptyState
-            icon="people-outline"
-            message="Todavía no tenés pacientes. Un paciente aparece acá cuando confirma una cita con vos."
-          />
+          patients.length > 0 ? (
+            <EmptyState icon="search-outline" message="Ningún paciente coincide con la búsqueda." />
+          ) : (
+            <EmptyState
+              icon="people-outline"
+              message="Todavía no tenés pacientes. Un paciente aparece acá cuando confirma una cita con vos."
+            />
+          )
         }
         renderItem={({ item }) => (
           <Pressable
@@ -124,6 +155,9 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     gap: 12,
     paddingBottom: 24,
+  },
+  header: {
+    gap: 12,
   },
   title: {
     marginTop: 16,

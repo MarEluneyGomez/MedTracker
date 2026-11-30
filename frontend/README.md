@@ -134,7 +134,7 @@ Cubre RF-13 y CU-10. Desde Perfil, el paciente abre "Mi historial médico": los 
 
 Cada entrada dice quién la cargó (`authorName` y `authorRole`): "Cargado por" y el nombre del médico, "Cargado por vos" si la cargó quien la está viendo, o "Cargado por el paciente". Las entradas anteriores a que el backend guardara el autor vienen sin él y no muestran esa línea. Un médico ve también las entradas que cargaron otros médicos del paciente, con su nombre.
 
-El médico tiene la pestaña **Pacientes**: los pacientes con al menos una cita confirmada con él (no hay una relación "es mi paciente" aparte de las citas), en orden alfabético. Al tocar uno se abre su historial, con la misma pantalla, y el botón **Agregar registro** (`POST /medical-histories/register`): fecha (no futura), diagnóstico (obligatorio, hasta 255 caracteres) y observaciones (opcional, hasta 5000).
+El médico tiene la pestaña **Pacientes**: los pacientes con al menos una cita confirmada con él (no hay una relación "es mi paciente" aparte de las citas), en orden alfabético, con un buscador arriba que filtra por nombre o email mientras se escribe (sin tildes ni mayúsculas). Al tocar uno se abre su historial, con la misma pantalla, y el botón **Agregar registro** (`POST /medical-histories/register`): fecha (no futura), diagnóstico (obligatorio, hasta 255 caracteres) y observaciones (opcional, hasta 5000).
 
 ## Notificaciones
 
