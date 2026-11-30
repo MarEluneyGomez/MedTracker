@@ -4,6 +4,8 @@ import {
   IncomingCaregiverRequestsProvider,
   useIncomingCaregiverRequests,
 } from '../context/IncomingCaregiverRequestsContext';
+import { useOpenPatientOnCaregiverNotificationTap } from '../hooks/useOpenPatientOnCaregiverNotificationTap';
+import { usePushTokenRegistration } from '../hooks/usePushTokenRegistration';
 import ProfileStack from './ProfileStack';
 import PatientsScreen from '../screens/PatientsScreen';
 import { colors } from '../theme/colors';
@@ -19,6 +21,8 @@ export default function CaregiverTabs() {
 }
 
 function CaregiverTabNavigator() {
+  usePushTokenRegistration();
+  useOpenPatientOnCaregiverNotificationTap();
   const { incomingCount } = useIncomingCaregiverRequests();
   return (
     <Tab.Navigator
