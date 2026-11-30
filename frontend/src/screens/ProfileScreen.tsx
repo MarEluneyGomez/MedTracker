@@ -58,7 +58,7 @@ export default function ProfileScreen() {
               hasNotice={hasRejectionNotice}
             />
           ) : null}
-          <AppButton title="Cerrar sesión" onPress={signOut} />
+          <AppButton title="Cerrar sesión" variant="danger" onPress={signOut} />
         </View>
       </View>
       {user.role !== 'DOCTOR' ? (
