@@ -7,6 +7,7 @@ import AppButton from '../components/AppButton';
 import EmptyState from '../components/EmptyState';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
+import { useMedicalHistoryNotice } from '../context/MedicalHistoryNoticeContext';
 import { useFlashScrollIndicators } from '../hooks/useFlashScrollIndicators';
 import type { DoctorPatientsStackParamList } from '../navigation/types';
 import { ApiError } from '../services/api';
@@ -38,6 +39,8 @@ export default function MedicalHistoryScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [newIds, setNewIds] = useState<Set<string>>(new Set());
+  const { markHistorySeen } = useMedicalHistoryNotice();
   const listRef = useFlashScrollIndicators<FlatList<MedicalHistory>>(!loading);
 
   async function load() {
@@ -48,6 +51,10 @@ export default function MedicalHistoryScreen() {
       const history = await getMedicalHistory(patientId);
       setRecords([...history].sort((a, b) => b.recordDate.localeCompare(a.recordDate)));
       setError(null);
+      if (!patient) {
+        const unseen = await markHistorySeen(history);
+        setNewIds((current) => new Set([...current, ...unseen]));
+      }
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'No se pudo cargar el historial médico.');
     } finally {
@@ -128,7 +135,14 @@ export default function MedicalHistoryScreen() {
           const author = describeAuthor(item, user?.id);
           return (
             <View style={styles.card}>
-              <Text style={styles.date}>{formatDate(item.recordDate)}</Text>
+              <View style={styles.cardTop}>
+                <Text style={styles.date}>{formatDate(item.recordDate)}</Text>
+                {newIds.has(item.id) ? (
+                  <View style={styles.newBadge}>
+                    <Text style={styles.newBadgeText}>Nuevo</Text>
+                  </View>
+                ) : null}
+              </View>
               <Text style={styles.diagnosis}>{item.diagnosis}</Text>
               {item.notes ? <Text style={styles.notes}>{item.notes}</Text> : null}
               {author ? (
@@ -177,9 +191,26 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
+  cardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   date: {
     fontSize: 15,
     color: colors.textSecondary,
+  },
+  newBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: colors.primary,
+  },
+  newBadgeText: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: colors.onPrimary,
   },
   diagnosis: {
     fontSize: 18,

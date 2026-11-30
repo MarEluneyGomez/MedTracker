@@ -134,6 +134,8 @@ Cubre RF-13 y CU-10. Desde Perfil, el paciente abre "Mi historial médico": los 
 
 Cada entrada dice quién la cargó (`authorName` y `authorRole`): "Cargado por" y el nombre del médico, "Cargado por vos" si la cargó quien la está viendo, o "Cargado por el paciente". Las entradas anteriores a que el backend guardara el autor vienen sin él y no muestran esa línea. Un médico ve también las entradas que cargaron otros médicos del paciente, con su nombre.
 
+**Aviso de registros nuevos:** cuando un médico carga una entrada, el paciente ve un número en la pestaña Perfil (sumado al aviso de pedido de médico rechazado, si lo hay), un punto rojo en "Mi historial médico" y la etiqueta **Nuevo** en cada entrada que todavía no vio. El backend no guarda qué leyó cada uno, así que el teléfono recuerda los ids de las entradas ya vistas (`src/services/medicalHistoryNotice.ts`): se revisa al abrir la app y al volver a primer plano, y al abrir el historial se marcan todas como vistas. La primera vez se toman como vistas las que ya había, para no avisar de golpe por registros viejos. Como se guarda en cada teléfono, al entrar desde otro vuelve a avisar, y no hay notificación push.
+
 El médico tiene la pestaña **Pacientes**: los pacientes con al menos una cita confirmada con él (no hay una relación "es mi paciente" aparte de las citas), en orden alfabético, con un buscador arriba que filtra por nombre o email mientras se escribe (sin tildes ni mayúsculas). Al tocar uno se abre su historial, con la misma pantalla, y el botón **Agregar registro** (`POST /medical-histories/register`): fecha (no futura), diagnóstico (obligatorio, hasta 255 caracteres) y observaciones (opcional, hasta 5000).
 
 ## Notificaciones
@@ -193,7 +195,7 @@ frontend/
 │   │   ├── SentCaregiverRequestCard, IncomingCaregiverRequestCard # Solicitud de tutor enviada por el paciente y recibida por el tutor
 │   │   └── OfflineBanner # Aviso de que se muestran datos guardados (dentro de Screen)
 │   ├── navigation/         # RootNavigator, pestañas de cada rol, TreatmentsStack, AppointmentsStack, ProfileStack, DoctorPatientsStack, CaregiverStack y las pestañas del paciente elegido (CaregiverPatientTabs), headerOptions y lista de pantallas (types.ts)
-│   ├── context/            # AuthContext (sesión), ActivePatientContext (de qué paciente son los datos), DoctorRequestNoticeContext (aviso de pedido de médico rechazado), PendingAppointmentsContext (cantidad de citas por confirmar) e IncomingCaregiverRequestsContext (cantidad de solicitudes de tutor recibidas)
+│   ├── context/            # AuthContext (sesión), ActivePatientContext (de qué paciente son los datos), DoctorRequestNoticeContext (aviso de pedido de médico rechazado), MedicalHistoryNoticeContext (cantidad de registros del historial médico sin ver), PendingAppointmentsContext (cantidad de citas por confirmar) e IncomingCaregiverRequestsContext (cantidad de solicitudes de tutor recibidas)
 │   ├── hooks/
 │   │   ├── useDoseNotificationsSync.ts # Recalcula las notificaciones al entrar y al volver a primer plano
 │   │   ├── useFlashScrollIndicators.ts # Muestra la barra de scroll al abrir una lista en iOS
@@ -218,6 +220,7 @@ frontend/
 │   │   ├── medications.ts  # Catálogo de medicamentos
 │   │   ├── users.ts        # Perfil propio, perfil reducido de otro usuario y pedido para ser médico
 │   │   ├── doctorRequestNotice.ts # Qué rechazo del pedido de médico ya se vio
+│   │   ├── medicalHistoryNotice.ts # Qué registros del historial médico ya se vieron
 │   │   ├── reminders.ts    # Recordatorios y sincronización de horarios
 │   │   └── treatments.ts   # Tratamientos: alta, edición, completar y baja
 │   ├── types/              # Tipos de los DTOs del backend

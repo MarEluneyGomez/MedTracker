@@ -6,6 +6,7 @@ import AppButton from '../components/AppButton';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
 import { useDoctorRequestNotice } from '../context/DoctorRequestNoticeContext';
+import { useMedicalHistoryNotice } from '../context/MedicalHistoryNoticeContext';
 import { colors } from '../theme/colors';
 import { UserRole } from '../types/api';
 import { describeLicense } from '../utils/doctorRequest';
@@ -19,6 +20,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
 export default function ProfileScreen() {
   const { user, signOut } = useAuth();
   const { hasRejectionNotice } = useDoctorRequestNotice();
+  const { unseenHistoryCount } = useMedicalHistoryNotice();
   const navigation = useNavigation<NativeStackNavigationProp<ProfileStackParamList>>();
 
   if (!user) {
@@ -46,6 +48,7 @@ export default function ProfileScreen() {
             <AppButton
               title="Mi historial médico"
               onPress={() => navigation.navigate('MedicalHistory')}
+              hasNotice={unseenHistoryCount > 0}
             />
           ) : null}
           {user.role === 'PATIENT' ? (
