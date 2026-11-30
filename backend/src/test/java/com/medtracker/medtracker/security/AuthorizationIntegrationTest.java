@@ -920,6 +920,9 @@ class AuthorizationIntegrationTest {
         user.setDoctorLicenseNumber(licenseNumber);
         user.setDoctorRequestStatus(status);
         user.setDoctorRequestedAt(LocalDateTime.of(2026, 9, 15, 10, 30));
+        // La base solo admite motivo con REJECTED; acá se carga siempre para que
+        // el chequeo de privacidad tenga algo que buscar
+        user.setDoctorRequestRejectionReason("MOTIVO-PRIVADO");
     }
 
     private void verifyNoDoctorRequestSaved() {
@@ -927,10 +930,12 @@ class AuthorizationIntegrationTest {
                 .updateDoctorRequestIfPatient(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
-    // Una respuesta sobre usuarios no trae el objeto del pedido, ni su estado, ni su fecha
+    // Una respuesta sobre usuarios no trae el objeto del pedido, ni su estado, ni su
+    // fecha, ni el motivo del rechazo
     private static void assertNoRequestInternals(ResultActions result) throws Exception {
         for (String hidden : new String[] {"doctorRequest", "\"status\"", "requestedAt", "RequestStatus",
-                "RequestedAt", "PENDING", "APPROVED", "REJECTED", "2026-09-15"}) {
+                "RequestedAt", "PENDING", "APPROVED", "REJECTED", "2026-09-15",
+                "rejectionReason", "MOTIVO-PRIVADO"}) {
             result.andExpect(content().string(not(containsString(hidden))));
         }
     }
@@ -1107,6 +1112,135 @@ class AuthorizationIntegrationTest {
     private String historyBody(User patient, String diagnosis) {
         return "{\"patient\":{\"id\":\"" + patient.getId() + "\"},\"diagnosis\":" + diagnosis
                 + ",\"recordDate\":\"2026-10-05T10:00:00\"}";
+    }
+
+    private static void assertNullAuthorFields(ResultActions result) throws Exception {
+        for (String field : List.of("authorId", "authorName", "authorRole")) {
+            // El campo viaja presente y en null, no se omite
+            result.andExpect(jsonPath("$", org.hamcrest.Matchers.hasKey(field)))
+                    .andExpect(jsonPath("$." + field).value(nullValue()));
+        }
+    }
+
+    @Test
+    void aHistoryWithAuthorExposesIdNameAndRole() throws Exception {
+        historyA.setAuthor(doctor);
+
+        mockMvc.perform(as(a, get("/medical-histories/" + historyA.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.authorId").value(doctor.getId().toString()))
+                .andExpect(jsonPath("$.authorName").value(doctor.getName()))
+                .andExpect(jsonPath("$.authorRole").value("DOCTOR"))
+                .andExpect(jsonPath("$.author").doesNotExist())
+                .andExpect(jsonPath("$.email").doesNotExist())
+                .andExpect(jsonPath("$.passwordHash").doesNotExist())
+                .andExpect(jsonPath("$.fcmToken").doesNotExist());
+    }
+
+    @Test
+    void bothHistoryListsReturnTheAuthorFieldsWithDataOrAsNull() throws Exception {
+        historyA.setAuthor(doctor);
+        MedicalHistory withoutAuthor = MedicalHistory.builder().id(UUID.randomUUID()).patient(a)
+                .diagnosis("Alergia").recordDate(LocalDateTime.of(2026, 9, 1, 9, 0)).build();
+        when(medicalHistoryRepository.findByPatientIdAndDeletedAtIsNullOrderByRecordDateDesc(a.getId()))
+                .thenReturn(List.of(historyA, withoutAuthor));
+        when(medicalHistoryRepository.findByPatientIdInAndDeletedAtIsNullOrderByRecordDateDesc(anyCollection()))
+                .thenReturn(List.of(historyA, withoutAuthor));
+
+        for (String url : List.of("/medical-histories", "/medical-histories/patient/" + a.getId())) {
+            mockMvc.perform(as(a, get(url)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(2))
+                    .andExpect(jsonPath("$[0].authorId").value(doctor.getId().toString()))
+                    .andExpect(jsonPath("$[0].authorName").value(doctor.getName()))
+                    .andExpect(jsonPath("$[0].authorRole").value("DOCTOR"))
+                    .andExpect(jsonPath("$[1]", org.hamcrest.Matchers.hasKey("authorId")))
+                    .andExpect(jsonPath("$[1]", org.hamcrest.Matchers.hasKey("authorName")))
+                    .andExpect(jsonPath("$[1]", org.hamcrest.Matchers.hasKey("authorRole")))
+                    .andExpect(jsonPath("$[1].authorId").value(nullValue()))
+                    .andExpect(jsonPath("$[1].authorName").value(nullValue()))
+                    .andExpect(jsonPath("$[1].authorRole").value(nullValue()));
+        }
+    }
+
+    @Test
+    void aReaderWithoutAccessNeverSeesTheAuthorName() throws Exception {
+        historyA.setAuthor(doctor);
+        var noName = org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(doctor.getName()));
+
+        mockMvc.perform(as(b, get("/medical-histories/" + historyA.getId())))
+                .andExpect(status().isNotFound())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(noName));
+        mockMvc.perform(as(b, get("/medical-histories/patient/" + a.getId())))
+                .andExpect(status().isForbidden())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(noName));
+    }
+
+    @Test
+    void aHistoryWithoutAuthorReturnsTheThreeAuthorFieldsAsNull() throws Exception {
+        assertNullAuthorFields(mockMvc.perform(as(a, get("/medical-histories/" + historyA.getId())))
+                .andExpect(status().isOk()));
+        assertNullAuthorFields(mockMvc.perform(as(b, get("/medical-histories/" + historyB.getId())))
+                .andExpect(status().isOk()));
+    }
+
+    @Test
+    void thePatientsOwnEntryReturnsThemAsAuthorWithThePatientRole() throws Exception {
+        mockMvc.perform(as(a, json(post("/medical-histories/register"), historyBody(a, "\"Migrana\""))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.authorId").value(a.getId().toString()))
+                .andExpect(jsonPath("$.authorName").value(a.getName()))
+                .andExpect(jsonPath("$.authorRole").value("PATIENT"));
+    }
+
+    @Test
+    void aDoctorsEntryReturnsTheDoctorAsAuthorWithTheDoctorRole() throws Exception {
+        mockMvc.perform(as(doctor, json(post("/medical-histories/register"), historyBody(a, "\"Control\""))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.patientId").value(a.getId().toString()))
+                .andExpect(jsonPath("$.authorId").value(doctor.getId().toString()))
+                .andExpect(jsonPath("$.authorName").value(doctor.getName()))
+                .andExpect(jsonPath("$.authorRole").value("DOCTOR"));
+    }
+
+    @Test
+    void theClientCannotChooseTheAuthorOfAnEntry() throws Exception {
+        String forged = historyBody(a, "\"Migrana\"").replace("{\"patient\"",
+                "{\"authorId\":\"" + doctor.getId() + "\",\"authorName\":\"Otro\",\"authorRole\":\"DOCTOR\","
+                        + "\"author\":{\"id\":\"" + doctor.getId() + "\"},\"patient\"");
+
+        mockMvc.perform(as(a, json(post("/medical-histories/register"), forged)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.authorId").value(a.getId().toString()))
+                .andExpect(jsonPath("$.authorName").value(a.getName()))
+                .andExpect(jsonPath("$.authorRole").value("PATIENT"));
+
+        org.mockito.ArgumentCaptor<MedicalHistory> saved =
+                org.mockito.ArgumentCaptor.forClass(MedicalHistory.class);
+        verify(medicalHistoryRepository).save(saved.capture());
+        org.junit.jupiter.api.Assertions.assertSame(a, saved.getValue().getAuthor());
+    }
+
+    @Test
+    void aDoctorCannotSignAnEntryAsThePatient() throws Exception {
+        String forged = historyBody(a, "\"Control\"")
+                .replace("{\"patient\":{",
+                        "{\"authorId\":\"" + a.getId() + "\",\"authorName\":\"" + a.getName()
+                                + "\",\"authorRole\":\"PATIENT\",\"author\":{\"id\":\"" + a.getId()
+                                + "\"},\"patient\":{\"author\":{\"id\":\"" + a.getId() + "\"},");
+
+        mockMvc.perform(as(doctor, json(post("/medical-histories/register"), forged)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.authorId").value(doctor.getId().toString()))
+                .andExpect(jsonPath("$.authorName").value(doctor.getName()))
+                .andExpect(jsonPath("$.authorRole").value("DOCTOR"));
+
+        org.mockito.ArgumentCaptor<MedicalHistory> saved =
+                org.mockito.ArgumentCaptor.forClass(MedicalHistory.class);
+        verify(medicalHistoryRepository).save(saved.capture());
+        org.junit.jupiter.api.Assertions.assertSame(doctor, saved.getValue().getAuthor());
     }
 
     @Test

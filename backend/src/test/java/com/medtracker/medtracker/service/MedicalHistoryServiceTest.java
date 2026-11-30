@@ -6,6 +6,7 @@ import com.medtracker.medtracker.repository.MedicalHistoryRepository;
 import com.medtracker.medtracker.security.AuthenticatedUser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -14,6 +15,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -57,7 +59,79 @@ class MedicalHistoryServiceTest {
 
     private void givenPatient() {
         givenPatientLookup();
+        when(userService.findById(patient.getId())).thenReturn(Optional.of(patient));
         when(repository.save(any(MedicalHistory.class))).thenAnswer(inv -> inv.getArgument(0));
+    }
+
+    private MedicalHistory savedHistory() {
+        ArgumentCaptor<MedicalHistory> captor = ArgumentCaptor.forClass(MedicalHistory.class);
+        verify(repository).save(captor.capture());
+        return captor.getValue();
+    }
+
+    @Test
+    void registerByThePatientSavesTheTokenUserAsAuthor() {
+        givenPatient();
+
+        service.register(patientP, incoming());
+
+        assertThat(savedHistory().getAuthor()).isSameAs(patient);
+        assertThat(savedHistory().getAuthor().getId()).isEqualTo(patientP.id());
+    }
+
+    @Test
+    void registerByADoctorSavesTheDoctorAsAuthorAndNotThePatient() {
+        User doctor = User.builder().id(UUID.randomUUID()).role(User.Role.DOCTOR).build();
+        givenPatientLookup();
+        when(userService.findById(doctor.getId())).thenReturn(Optional.of(doctor));
+        when(repository.save(any(MedicalHistory.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.register(new AuthenticatedUser(doctor.getId(), User.Role.DOCTOR), incoming());
+
+        assertThat(savedHistory().getAuthor()).isSameAs(doctor);
+        assertThat(savedHistory().getPatient()).isSameAs(patient);
+    }
+
+    @Test
+    void registerOverwritesAnAuthorAlreadyPresentWithTheTokenUser() {
+        User doctor = User.builder().id(UUID.randomUUID()).role(User.Role.DOCTOR).build();
+        givenPatientLookup();
+        when(userService.findById(doctor.getId())).thenReturn(Optional.of(doctor));
+        when(repository.save(any(MedicalHistory.class))).thenAnswer(inv -> inv.getArgument(0));
+        MedicalHistory history = incoming();
+        history.setAuthor(patient);
+
+        service.register(new AuthenticatedUser(doctor.getId(), User.Role.DOCTOR), history);
+
+        assertThat(savedHistory().getAuthor()).isSameAs(doctor);
+    }
+
+    @Test
+    void registerIs401AndSavesNothingWhenTheTokenUserDoesNotExist() {
+        AuthenticatedUser doctorP = new AuthenticatedUser(UUID.randomUUID(), User.Role.DOCTOR);
+        givenPatientLookup();
+        when(userService.findById(doctorP.id())).thenReturn(Optional.empty());
+
+        assertInvalidSession(doctorP);
+    }
+
+    @Test
+    void registerIs401AndSavesNothingWhenTheTokenUserIsDeactivated() {
+        User deactivated = User.builder().id(UUID.randomUUID()).role(User.Role.DOCTOR)
+                .deletedAt(LocalDateTime.of(2026, 10, 1, 9, 0)).build();
+        givenPatientLookup();
+        when(userService.findById(deactivated.getId())).thenReturn(Optional.of(deactivated));
+
+        assertInvalidSession(new AuthenticatedUser(deactivated.getId(), User.Role.DOCTOR));
+    }
+
+    private void assertInvalidSession(AuthenticatedUser principal) {
+        assertThatThrownBy(() -> service.register(principal, incoming()))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> {
+                    assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+                    assertThat(ex.getReason()).isEqualTo(RefreshTokenService.INVALID_SESSION);
+                });
+        verify(repository, never()).save(any());
     }
 
     @Test
@@ -79,6 +153,18 @@ class MedicalHistoryServiceTest {
 
         assertThatThrownBy(() -> service.register(patientP, incoming()))
                 .satisfies(e -> assertStatus(e, HttpStatus.FORBIDDEN));
+        verify(userService, never()).findById(patientP.id());
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void registerForAnInvalidPatientIs400AndNeverLooksUpTheAuthor() {
+        when(userService.getWithRole(any(), org.mockito.ArgumentMatchers.eq(User.Role.PATIENT)))
+                .thenThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST));
+
+        assertThatThrownBy(() -> service.register(patientP, incoming()))
+                .satisfies(e -> assertStatus(e, HttpStatus.BAD_REQUEST));
+        verify(userService, never()).findById(patientP.id());
         verify(repository, never()).save(any());
     }
 
@@ -94,6 +180,7 @@ class MedicalHistoryServiceTest {
                 .satisfies(e -> assertStatus(e, HttpStatus.BAD_REQUEST));
         assertThatThrownBy(() -> service.register(patientP, noDate))
                 .satisfies(e -> assertStatus(e, HttpStatus.BAD_REQUEST));
+        verify(userService, never()).findById(patientP.id());
         verify(repository, never()).save(any());
     }
 

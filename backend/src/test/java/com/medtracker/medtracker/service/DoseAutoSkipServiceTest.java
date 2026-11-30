@@ -1,6 +1,7 @@
 package com.medtracker.medtracker.service;
 
 import com.medtracker.medtracker.model.Dose;
+import com.medtracker.medtracker.model.User;
 import com.medtracker.medtracker.repository.DoseRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,7 +38,7 @@ class DoseAutoSkipServiceTest {
         serviceWithWindow(120).skipOverdue();
 
         verify(doseRepository).skipPendingBefore(NOW.minusMinutes(120), NOW,
-                Dose.DoseStatus.PENDING, Dose.DoseStatus.SKIPPED);
+                Dose.DoseStatus.PENDING, Dose.DoseStatus.SKIPPED, User.Role.PATIENT);
     }
 
     @Test
@@ -45,7 +46,7 @@ class DoseAutoSkipServiceTest {
         serviceWithWindow(30).skipOverdue();
 
         verify(doseRepository).skipPendingBefore(NOW.minusMinutes(30), NOW,
-                Dose.DoseStatus.PENDING, Dose.DoseStatus.SKIPPED);
+                Dose.DoseStatus.PENDING, Dose.DoseStatus.SKIPPED, User.Role.PATIENT);
     }
 
     @Test
@@ -58,13 +59,13 @@ class DoseAutoSkipServiceTest {
 
         verify(doseRepository).skipPendingBefore(LocalDateTime.of(2026, 10, 13, 10, 0),
                 LocalDateTime.of(2026, 10, 13, 12, 0),
-                Dose.DoseStatus.PENDING, Dose.DoseStatus.SKIPPED);
+                Dose.DoseStatus.PENDING, Dose.DoseStatus.SKIPPED, User.Role.PATIENT);
     }
 
     @Test
     void returnsTheNumberOfDosesTheRepositorySkipped() {
         when(doseRepository.skipPendingBefore(NOW.minusMinutes(120), NOW,
-                Dose.DoseStatus.PENDING, Dose.DoseStatus.SKIPPED)).thenReturn(7);
+                Dose.DoseStatus.PENDING, Dose.DoseStatus.SKIPPED, User.Role.PATIENT)).thenReturn(7);
 
         assertThat(serviceWithWindow(120).skipOverdue()).isEqualTo(7);
     }

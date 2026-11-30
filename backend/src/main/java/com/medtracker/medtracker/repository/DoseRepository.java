@@ -1,6 +1,7 @@
 package com.medtracker.medtracker.repository;
 
 import com.medtracker.medtracker.model.Dose;
+import com.medtracker.medtracker.model.User;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -77,10 +78,10 @@ public interface DoseRepository extends JpaRepository<Dose, UUID> {
 
     // RN-04: pasa a SKIPPED las tomas PENDING cuyo horario es anterior a limit.
     // Solo toca tomas vigentes de recordatorios, tratamientos y usuarios que no
-    // estén dados de baja, y deja confirmedAt como está (nulo). Los estados van
-    // como parámetros porque dose_status es un enum nativo de Postgres. Un UPDATE
-    // masivo no dispara @UpdateTimestamp, por eso se setea updatedAt. Devuelve
-    // las filas afectadas.
+    // estén dados de baja y cuyo dueño es paciente, y deja confirmedAt como está
+    // (nulo). Los estados y el rol van como parámetros porque dose_status y
+    // user_role son enums nativos de Postgres. Un UPDATE masivo no dispara
+    // @UpdateTimestamp, por eso se setea updatedAt. Devuelve las filas afectadas.
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
@@ -88,12 +89,14 @@ public interface DoseRepository extends JpaRepository<Dose, UUID> {
             where d.status = :pending and d.deletedAt is null and d.scheduledAt < :limit
               and d.reminder.id in (
                 select r.id from Reminder r join r.treatment t join t.user u
-                where r.deletedAt is null and t.deletedAt is null and u.deletedAt is null)
+                where r.deletedAt is null and t.deletedAt is null and u.deletedAt is null
+                  and u.role = :patient)
             """)
     int skipPendingBefore(@Param("limit") LocalDateTime limit,
                           @Param("now") LocalDateTime now,
                           @Param("pending") Dose.DoseStatus pending,
-                          @Param("skipped") Dose.DoseStatus skipped);
+                          @Param("skipped") Dose.DoseStatus skipped,
+                          @Param("patient") User.Role patient);
 
     // Dosis del usuario dentro de [start, end), sin las de tratamientos o
     // recordatorios eliminados (no deben aparecer como pendientes en "Hoy")
@@ -141,13 +144,14 @@ public interface DoseRepository extends JpaRepository<Dose, UUID> {
                                       @Param("pending") Dose.DoseStatus pending);
 
     // Tomas PENDING vigentes (toma, recordatorio activo, tratamiento sin baja y
-    // no completado, y usuario sin baja) de usuarios con fcmToken, programadas en (from, to] y sin
+    // no completado, y usuario sin baja y paciente) de usuarios con fcmToken, programadas en (from, to] y sin
     // notificación todavía, las más antiguas primero. Son dos consultas porque
     // no se pasa una colección vacía como parámetro: esta es para todos.
     @Query("""
             select d from Dose d join fetch d.reminder r join fetch r.treatment t join fetch t.user u
             where d.status = :pending and d.deletedAt is null and r.deletedAt is null and r.active = true
               and t.deletedAt is null and t.completed = false and u.deletedAt is null
+              and u.role = :patient
               and u.fcmToken is not null and length(trim(u.fcmToken)) > 0
               and d.scheduledAt > :from and d.scheduledAt <= :to
               and not exists (select n.id from Notification n where n.dose.id = d.id)
@@ -156,6 +160,7 @@ public interface DoseRepository extends JpaRepository<Dose, UUID> {
     List<Dose> findPushCandidates(@Param("from") LocalDateTime from,
                                   @Param("to") LocalDateTime to,
                                   @Param("pending") Dose.DoseStatus pending,
+                                  @Param("patient") User.Role patient,
                                   Pageable pageable);
 
     // Igual que findPushCandidates, limitada a los usuarios indicados (no vacíos)
@@ -163,6 +168,7 @@ public interface DoseRepository extends JpaRepository<Dose, UUID> {
             select d from Dose d join fetch d.reminder r join fetch r.treatment t join fetch t.user u
             where d.status = :pending and d.deletedAt is null and r.deletedAt is null and r.active = true
               and t.deletedAt is null and t.completed = false and u.deletedAt is null
+              and u.role = :patient
               and u.fcmToken is not null and length(trim(u.fcmToken)) > 0
               and d.scheduledAt > :from and d.scheduledAt <= :to
               and not exists (select n.id from Notification n where n.dose.id = d.id)
@@ -173,5 +179,6 @@ public interface DoseRepository extends JpaRepository<Dose, UUID> {
                                           @Param("to") LocalDateTime to,
                                           @Param("pending") Dose.DoseStatus pending,
                                           @Param("userIds") Collection<UUID> userIds,
+                                          @Param("patient") User.Role patient,
                                           Pageable pageable);
 }

@@ -24,7 +24,7 @@ public class MedicalHistoryService {
 
     // Registrar un nuevo historial médico; pertenece siempre a un paciente. Lo crea
     // el propio paciente o un médico con una cita CONFIRMED por el paciente (403
-    // si nombra a otro paciente). No guarda el autor de la entrada.
+    // si nombra a otro paciente). El autor es siempre el usuario del token.
     public MedicalHistory register(AuthenticatedUser principal, MedicalHistory history) {
         if (history.getPatient() != null && history.getPatient().getId() != null) {
             accessPolicy.requireCanAccessHistoryOf(principal, history.getPatient().getId());
@@ -34,6 +34,11 @@ public class MedicalHistoryService {
         // Evita pisar un historial existente por id o resucitar uno eliminado
         history.setId(null);
         history.setDeletedAt(null);
+        // El autor sale del token y pisa cualquier valor previo
+        history.setAuthor(userService.findById(principal.id())
+                .filter(user -> user.getDeletedAt() == null)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                        RefreshTokenService.INVALID_SESSION)));
         return medicalHistoryRepository.save(history);
     }
 

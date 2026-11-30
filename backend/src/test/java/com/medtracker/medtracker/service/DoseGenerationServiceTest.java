@@ -290,7 +290,8 @@ class DoseGenerationServiceTest {
     }
 
     private void eligible(Reminder... reminders) {
-        when(reminderRepository.findEligibleForDay(WEDNESDAY.atStartOfDay(), WEDNESDAY.plusDays(1).atStartOfDay()))
+        when(reminderRepository.findEligibleForDay(WEDNESDAY.atStartOfDay(), WEDNESDAY.plusDays(1).atStartOfDay(),
+                User.Role.PATIENT))
                 .thenReturn(List.of(reminders));
     }
 
@@ -429,7 +430,8 @@ class DoseGenerationServiceTest {
         DoseGenerationService farZoneService = new DoseGenerationService(reminderRepository, doseRepository, clock);
         // 20:00 UTC del 19/1 ya es el 20/1 en UTC+14
         LocalDate expectedToday = LocalDate.of(2030, 1, 20);
-        when(reminderRepository.findEligibleForDay(expectedToday.atStartOfDay(), expectedToday.plusDays(1).atStartOfDay()))
+        when(reminderRepository.findEligibleForDay(expectedToday.atStartOfDay(), expectedToday.plusDays(1).atStartOfDay(),
+                User.Role.PATIENT))
                 .thenReturn(List.of(reminder(LocalTime.of(12, 0), null))); // 12:00: el reloj local marca las 10:00
 
         assertThat(farZoneService.generateForToday()).isEqualTo(1);
@@ -506,9 +508,11 @@ class DoseGenerationServiceTest {
         LocalDate tomorrow = WEDNESDAY.plusDays(1);
         LocalDate yesterday = WEDNESDAY.minusDays(1);
         Reminder r = todayReminderAt(LocalTime.of(5, 0));
-        when(reminderRepository.findEligibleForDay(tomorrow.atStartOfDay(), tomorrow.plusDays(1).atStartOfDay()))
+        when(reminderRepository.findEligibleForDay(tomorrow.atStartOfDay(), tomorrow.plusDays(1).atStartOfDay(),
+                User.Role.PATIENT))
                 .thenReturn(List.of(r));
-        when(reminderRepository.findEligibleForDay(yesterday.atStartOfDay(), yesterday.plusDays(1).atStartOfDay()))
+        when(reminderRepository.findEligibleForDay(yesterday.atStartOfDay(), yesterday.plusDays(1).atStartOfDay(),
+                User.Role.PATIENT))
                 .thenReturn(List.of(r));
 
         assertThat(service.generateFor(tomorrow)).isEqualTo(1);

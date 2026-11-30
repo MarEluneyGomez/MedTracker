@@ -69,6 +69,11 @@ public class User {
     @Column(name = "doctor_requested_at")
     private LocalDateTime doctorRequestedAt;
 
+    // Lo carga el operador al rechazar o revocar; la base solo admite un valor
+    // con el pedido REJECTED
+    @Column(name = "doctor_request_rejection_reason", length = 255)
+    private String doctorRequestRejectionReason;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

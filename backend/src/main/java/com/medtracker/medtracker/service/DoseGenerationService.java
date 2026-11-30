@@ -2,6 +2,7 @@ package com.medtracker.medtracker.service;
 
 import com.medtracker.medtracker.model.Dose;
 import com.medtracker.medtracker.model.Reminder;
+import com.medtracker.medtracker.model.User;
 import com.medtracker.medtracker.repository.DoseRepository;
 import com.medtracker.medtracker.repository.ReminderRepository;
 import lombok.RequiredArgsConstructor;
@@ -42,7 +43,7 @@ public class DoseGenerationService {
 
     private int generateFor(LocalDate day, LocalDateTime now) {
         List<Reminder> eligible = reminderRepository.findEligibleForDay(
-                day.atStartOfDay(), day.plusDays(1).atStartOfDay());
+                day.atStartOfDay(), day.plusDays(1).atStartOfDay(), User.Role.PATIENT);
 
         int created = 0;
         for (Reminder reminder : eligible) {

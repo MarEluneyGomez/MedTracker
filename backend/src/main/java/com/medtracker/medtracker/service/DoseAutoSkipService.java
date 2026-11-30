@@ -1,6 +1,7 @@
 package com.medtracker.medtracker.service;
 
 import com.medtracker.medtracker.model.Dose;
+import com.medtracker.medtracker.model.User;
 import com.medtracker.medtracker.repository.DoseRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -44,6 +45,7 @@ public class DoseAutoSkipService {
     public int skipOverdue() {
         LocalDateTime now = LocalDateTime.now(clock);
         LocalDateTime limit = now.minusMinutes(skipAfterMinutes);
-        return doseRepository.skipPendingBefore(limit, now, Dose.DoseStatus.PENDING, Dose.DoseStatus.SKIPPED);
+        return doseRepository.skipPendingBefore(limit, now, Dose.DoseStatus.PENDING, Dose.DoseStatus.SKIPPED,
+                User.Role.PATIENT);
     }
 }

@@ -1,9 +1,13 @@
 package com.medtracker.medtracker.dto;
 
 import com.medtracker.medtracker.model.User;
+import com.medtracker.medtracker.repository.UserRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.jpa.repository.Query;
 
+import java.lang.reflect.Method;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,6 +50,31 @@ class DoctorRequestDtoMappingTest {
             assertThat(request.getLicenseProvince()).isEqualTo("Córdoba");
             assertThat(request.getRequestedAt()).isEqualTo(REQUESTED_AT);
         }
+    }
+
+    @Test
+    void userDtoShowsTheRejectionReasonOnlyWhenRejected() {
+        for (User.DoctorRequestStatus status : User.DoctorRequestStatus.values()) {
+            User user = user(User.Role.PATIENT, status);
+            user.setDoctorRequestRejectionReason("Matrícula no encontrada");
+
+            String reason = new UserDTO(user).getDoctorRequest().getRejectionReason();
+
+            assertThat(reason).isEqualTo(
+                    status == User.DoctorRequestStatus.REJECTED ? "Matrícula no encontrada" : null);
+        }
+    }
+
+    // Sin base no se ejecuta el UPDATE: solo comprueba que el texto de la
+    // consulta del reenvío borre el motivo
+    @Test
+    void resendingTheRequestClearsTheRejectionReason() {
+        Method resend = Arrays.stream(UserRepository.class.getMethods())
+                .filter(method -> method.getName().equals("updateDoctorRequestIfPatient"))
+                .findFirst().orElseThrow();
+
+        assertThat(resend.getAnnotation(Query.class).value())
+                .contains("u.doctorRequestRejectionReason = null");
     }
 
     @Test

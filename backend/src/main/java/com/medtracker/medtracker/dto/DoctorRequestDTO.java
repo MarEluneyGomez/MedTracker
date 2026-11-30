@@ -22,6 +22,8 @@ public class DoctorRequestDTO {
     private String licenseNumber;
     private String licenseProvince;
     private LocalDateTime requestedAt;
+    // null salvo con el pedido REJECTED (y aun así puede no haber motivo)
+    private String rejectionReason;
 
     public DoctorRequestDTO(User user) {
         this.status = user.getDoctorRequestStatus();
@@ -30,5 +32,7 @@ public class DoctorRequestDTO {
         this.licenseNumber = user.getDoctorLicenseNumber();
         this.licenseProvince = user.getDoctorLicenseProvince();
         this.requestedAt = user.getDoctorRequestedAt();
+        this.rejectionReason = this.status == User.DoctorRequestStatus.REJECTED
+                ? user.getDoctorRequestRejectionReason() : null;
     }
 }

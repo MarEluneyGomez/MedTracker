@@ -14,6 +14,9 @@
 -- active_treatments_count: tratamientos vigentes de quien pide. Si tiene, hay
 -- que resolverlos o hablar con la persona antes de aprobar: como medico deja de
 -- tener las pantallas para confirmar sus tomas.
+-- patient_appointments_count, caregiver_links_count y caregiver_requests_count:
+-- lo que aprobar (bloque b) va a cancelar o dar de baja, contado donde quien
+-- pide figura como paciente.
 SELECT u.id, u.name, u.email, u.doctor_specialty, u.doctor_license_type,
        u.doctor_license_number, u.doctor_license_province, u.doctor_requested_at::text AS requested_at,
        (SELECT count(*)
@@ -39,19 +42,107 @@ SELECT u.id, u.name, u.email, u.doctor_specialty, u.doctor_license_type,
          WHERE t.user_id = u.id
            AND t.deleted_at IS NULL
            AND t.completed = false
-       ) AS active_treatments_count
+       ) AS active_treatments_count,
+       (SELECT count(*)
+          FROM medical_appointment a
+         WHERE a.patient_id = u.id
+           AND a.deleted_at IS NULL
+           AND a.status IN ('PENDING', 'CONFIRMED')
+       ) AS patient_appointments_count,
+       (SELECT count(*)
+          FROM caregiver_link l
+         WHERE l.patient_id = u.id
+           AND l.deleted_at IS NULL
+       ) AS caregiver_links_count,
+       (SELECT count(*)
+          FROM caregiver_request r
+         WHERE r.patient_id = u.id
+           AND r.deleted_at IS NULL
+       ) AS caregiver_requests_count
   FROM "user" u
  WHERE u.role = 'PATIENT'
    AND u.doctor_request_status = 'PENDING'
    AND u.deleted_at IS NULL
  ORDER BY u.doctor_requested_at ASC;
 
--- b) Aprobar un pedido. Copiar la columna requested_at completa de la bandeja.
--- Debe devolver EXACTAMENTE 1 fila. Si devuelve 0, el pedido cambio: volver a
--- mirar la bandeja.
+-- b) Aprobar un pedido. Es UNA transaccion: ejecutar en psql, en UNA sola
+-- sesion, mirar cada resultado y recien entonces hacer COMMIT. NO correrlo
+-- sentencia por sentencia en el SQL Editor de Neon: alli no hay transaccion ni
+-- bloqueo y un error a mitad dejaria cambios sueltos.
+-- NO dejar la transaccion abierta: el FOR UPDATE frena el login y el refresh de
+-- esa persona. Si pasa mas de 120 segundos sin ejecutar nada, el servidor corta
+-- la sesion. Si psql avisa que se corto la conexion, NO seguir con las
+-- sentencias que faltan (quedarian fuera de la transaccion): empezar de nuevo
+-- desde la bandeja.
+-- Copiar la columna requested_at completa de la bandeja en TODAS las
+-- sentencias. El primer SELECT y el ultimo UPDATE deben devolver EXACTAMENTE
+-- 1 fila. Las filas que devuelven los tres UPDATE intermedios deben coincidir
+-- con los tres contadores de la bandeja (bloque a):
+--   citas       -> patient_appointments_count
+--   solicitudes -> caregiver_requests_count
+--   vinculos    -> caregiver_links_count
+-- Si algo no coincide (por ejemplo 0 filas por un requested_at mal pegado), o
+-- si alguna sentencia da error, hacer ROLLBACK antes del COMMIT y volver a mirar
+-- la bandeja.
+-- Como medico deja de ser paciente: cancela sus citas PENDING y CONFIRMED como
+-- paciente (tambien las pasadas: una CONFIRMED vieja da acceso al historial) y
+-- da de baja las solicitudes y los vinculos de tutor donde es el paciente. Sus
+-- tratamientos no se tocan.
+BEGIN;
+SET LOCAL idle_in_transaction_session_timeout = '120s';
+
+-- Bloquea la fila y confirma que el pedido sigue pendiente.
+SELECT id, name, email
+  FROM "user"
+ WHERE id = '<ID>'
+   AND deleted_at IS NULL
+   AND role = 'PATIENT'
+   AND doctor_request_status = 'PENDING'
+   AND doctor_requested_at = TIMESTAMP '<copiar de la bandeja>'
+   FOR UPDATE;
+
+-- Citas: tantas filas como patient_appointments_count.
+UPDATE medical_appointment
+   SET status = 'CANCELLED',
+       updated_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires'
+ WHERE patient_id = '<ID>'
+   AND deleted_at IS NULL
+   AND status IN ('PENDING', 'CONFIRMED')
+   AND EXISTS (SELECT 1 FROM "user"
+                WHERE id = '<ID>' AND deleted_at IS NULL AND role = 'PATIENT'
+                  AND doctor_request_status = 'PENDING'
+                  AND doctor_requested_at = TIMESTAMP '<copiar de la bandeja>')
+RETURNING id, doctor_id, date_time;
+
+-- Solicitudes: tantas filas como caregiver_requests_count.
+UPDATE caregiver_request
+   SET deleted_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires',
+       updated_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires'
+ WHERE patient_id = '<ID>'
+   AND deleted_at IS NULL
+   AND EXISTS (SELECT 1 FROM "user"
+                WHERE id = '<ID>' AND deleted_at IS NULL AND role = 'PATIENT'
+                  AND doctor_request_status = 'PENDING'
+                  AND doctor_requested_at = TIMESTAMP '<copiar de la bandeja>')
+RETURNING caregiver_id, status;
+
+-- Vinculos: tantas filas como caregiver_links_count.
+UPDATE caregiver_link
+   SET deleted_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires',
+       updated_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires'
+ WHERE patient_id = '<ID>'
+   AND deleted_at IS NULL
+   AND EXISTS (SELECT 1 FROM "user"
+                WHERE id = '<ID>' AND deleted_at IS NULL AND role = 'PATIENT'
+                  AND doctor_request_status = 'PENDING'
+                  AND doctor_requested_at = TIMESTAMP '<copiar de la bandeja>')
+RETURNING caregiver_id;
+
+-- Va al final: las sentencias de arriba exigen que el pedido siga pendiente.
 UPDATE "user"
    SET role = 'DOCTOR',
        doctor_request_status = 'APPROVED',
+       doctor_request_rejection_reason = NULL,
        updated_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires'
  WHERE id = '<ID>'
    AND deleted_at IS NULL
@@ -60,12 +151,40 @@ UPDATE "user"
    AND doctor_requested_at = TIMESTAMP '<copiar de la bandeja>'
 RETURNING id, role, doctor_request_status;
 
+COMMIT;
+
+-- Verificacion, despues del COMMIT: los tres deben dar 0.
+SELECT (SELECT count(*)
+          FROM medical_appointment
+         WHERE patient_id = '<ID>'
+           AND deleted_at IS NULL
+           AND status IN ('PENDING', 'CONFIRMED')
+       ) AS active_patient_appointments,
+       (SELECT count(*)
+          FROM caregiver_link
+         WHERE patient_id = '<ID>'
+           AND deleted_at IS NULL
+       ) AS active_caregiver_links,
+       (SELECT count(*)
+          FROM caregiver_request
+         WHERE patient_id = '<ID>'
+           AND deleted_at IS NULL
+       ) AS active_caregiver_requests;
+
 -- c) Rechazar un pedido (el rol no cambia). Copiar la columna requested_at
--- completa de la bandeja.
+-- completa de la bandeja y escribir el motivo, que la persona va a leer.
+-- El motivo es texto libre: duplicar toda comilla simple (') y no pasar de 255
+-- caracteres. No puede quedar vacio.
 -- Debe devolver EXACTAMENTE 1 fila. Si devuelve 0, el pedido cambio: volver a
 -- mirar la bandeja.
+-- OJO: no cargar ningun motivo hasta que el codigo nuevo este desplegado.
+-- El motivo lo lee la persona: sin datos de terceros (por ejemplo quien mas
+-- tiene esa matricula) ni notas internas. Si no se reemplaza <MOTIVO>, se
+-- guarda tal cual. En psql conviene usar una variable en vez de pegar el texto
+-- entre comillas: \set motivo '...' y despues btrim(:'motivo').
 UPDATE "user"
    SET doctor_request_status = 'REJECTED',
+       doctor_request_rejection_reason = btrim('<MOTIVO>'),
        updated_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires'
  WHERE id = '<ID>'
    AND deleted_at IS NULL
@@ -99,17 +218,32 @@ UPDATE "user"
    AND doctor_request_status IS NULL
 RETURNING id, doctor_request_status;
 
--- e) Revocar una aprobacion. Es UNA transaccion: ejecutar sentencia por
--- sentencia, mirar cada resultado y recien entonces hacer COMMIT. El primer
--- SELECT y el ultimo UPDATE deben devolver EXACTAMENTE 1 fila; si no, hacer
--- ROLLBACK.
+-- e) Revocar una aprobacion. Es UNA transaccion: ejecutar en psql, en UNA sola
+-- sesion, mirar cada resultado y recien entonces hacer COMMIT. NO correrlo
+-- sentencia por sentencia en el SQL Editor de Neon: alli no hay transaccion ni
+-- bloqueo y un error a mitad dejaria cambios sueltos.
+-- NO dejar la transaccion abierta: el FOR UPDATE frena el login y el refresh de
+-- esa persona. Si pasa mas de 120 segundos sin ejecutar nada, el servidor corta
+-- la sesion. Si psql avisa que se corto la conexion, NO seguir con las
+-- sentencias que faltan (quedarian fuera de la transaccion): empezar de nuevo
+-- el bloque.
+-- El primer SELECT y el ultimo UPDATE deben devolver EXACTAMENTE 1 fila; si no,
+-- o si alguna sentencia da error, hacer ROLLBACK.
 -- Cancela las citas PENDING y CONFIRMED donde figura como medico (el acceso al
 -- historial depende de ellas), revoca sus sesiones y lo deja PATIENT con el
 -- pedido REJECTED, que puede volver a enviar. NO borra los historiales que ya
 -- cargo. La matricula queda libre: el indice unico solo cubre los APPROVED.
 -- Solo alcanza a pedidos APPROVED: no a un medico sin matricula cargada.
 -- refresh_token usa TIMESTAMPTZ: por eso revoked_at va con now() sin zona.
+-- El motivo (que la persona va a leer) va entre comillas simples o como NULL:
+-- duplicar toda comilla simple (') y no pasar de 255 caracteres.
+-- OJO: no cargar ningun motivo hasta que el codigo nuevo este desplegado.
+-- El motivo lo lee la persona: sin datos de terceros (por ejemplo quien mas
+-- tiene esa matricula) ni notas internas. Si se escribe 'MOTIVO' sin cambiar el
+-- texto, se guarda tal cual. En psql conviene usar una variable:
+-- \set motivo '...' y despues btrim(:'motivo').
 BEGIN;
+SET LOCAL idle_in_transaction_session_timeout = '120s';
 
 -- Bloquea la fila y confirma que es un medico aprobado.
 SELECT id, name, email
@@ -142,6 +276,7 @@ RETURNING id;
 UPDATE "user"
    SET role = 'PATIENT',
        doctor_request_status = 'REJECTED',
+       doctor_request_rejection_reason = btrim(<'MOTIVO' o NULL>),
        updated_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires'
  WHERE id = '<ID>'
    AND role = 'DOCTOR'
@@ -149,3 +284,110 @@ UPDATE "user"
 RETURNING id, role, doctor_request_status;
 
 COMMIT;
+
+-- f) Solo lectura: medicos que todavia tienen algo activo como paciente (por
+-- ejemplo, aprobados antes de que el bloque b cancelara y diera de baja). Sin
+-- filas = no hay nada que limpiar. El bloque g solo alcanza a los que tienen el
+-- pedido APPROVED.
+SELECT d.id, d.patient_appointments_count, d.caregiver_links_count, d.caregiver_requests_count
+  FROM (SELECT u.id,
+               (SELECT count(*)
+                  FROM medical_appointment a
+                 WHERE a.patient_id = u.id
+                   AND a.deleted_at IS NULL
+                   AND a.status IN ('PENDING', 'CONFIRMED')
+               ) AS patient_appointments_count,
+               (SELECT count(*)
+                  FROM caregiver_link l
+                 WHERE l.patient_id = u.id
+                   AND l.deleted_at IS NULL
+               ) AS caregiver_links_count,
+               (SELECT count(*)
+                  FROM caregiver_request r
+                 WHERE r.patient_id = u.id
+                   AND r.deleted_at IS NULL
+               ) AS caregiver_requests_count
+          FROM "user" u
+         WHERE u.role = 'DOCTOR'
+       ) d
+ WHERE d.patient_appointments_count + d.caregiver_links_count + d.caregiver_requests_count > 0
+ ORDER BY d.id;
+
+-- g) Limpiar lo que un medico ya aprobado conserva como paciente (ids de la
+-- consulta f, de a uno). Es UNA transaccion: ejecutar en psql, en UNA sola
+-- sesion, mirar cada resultado y recien entonces hacer COMMIT. NO correrlo
+-- sentencia por sentencia en el SQL Editor de Neon: alli no hay transaccion ni
+-- bloqueo y un error a mitad dejaria cambios sueltos.
+-- NO dejar la transaccion abierta: el FOR UPDATE frena el login y el refresh de
+-- esa persona. Si pasa mas de 120 segundos sin ejecutar nada, el servidor corta
+-- la sesion. Si psql avisa que se corto la conexion, NO seguir con las
+-- sentencias que faltan (quedarian fuera de la transaccion): empezar de nuevo
+-- desde la consulta f.
+-- El primer SELECT debe devolver EXACTAMENTE 1 fila. Las filas que devuelven los
+-- tres UPDATE deben coincidir con los tres contadores de la consulta f:
+--   citas       -> patient_appointments_count
+--   solicitudes -> caregiver_requests_count
+--   vinculos    -> caregiver_links_count
+-- Si algo no coincide o alguna sentencia da error, hacer ROLLBACK antes del
+-- COMMIT y volver a mirar la consulta f.
+BEGIN;
+SET LOCAL idle_in_transaction_session_timeout = '120s';
+
+-- Bloquea la fila y confirma que es un medico aprobado.
+SELECT id, role, doctor_request_status
+  FROM "user"
+ WHERE id = '<ID>'
+   AND role = 'DOCTOR'
+   AND doctor_request_status = 'APPROVED'
+   FOR UPDATE;
+
+-- Citas: tantas filas como patient_appointments_count.
+UPDATE medical_appointment
+   SET status = 'CANCELLED',
+       updated_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires'
+ WHERE patient_id = '<ID>'
+   AND deleted_at IS NULL
+   AND status IN ('PENDING', 'CONFIRMED')
+   AND EXISTS (SELECT 1 FROM "user"
+                WHERE id = '<ID>' AND role = 'DOCTOR' AND doctor_request_status = 'APPROVED')
+RETURNING id, doctor_id, date_time;
+
+-- Solicitudes: tantas filas como caregiver_requests_count.
+UPDATE caregiver_request
+   SET deleted_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires',
+       updated_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires'
+ WHERE patient_id = '<ID>'
+   AND deleted_at IS NULL
+   AND EXISTS (SELECT 1 FROM "user"
+                WHERE id = '<ID>' AND role = 'DOCTOR' AND doctor_request_status = 'APPROVED')
+RETURNING caregiver_id, status;
+
+-- Vinculos: tantas filas como caregiver_links_count.
+UPDATE caregiver_link
+   SET deleted_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires',
+       updated_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires'
+ WHERE patient_id = '<ID>'
+   AND deleted_at IS NULL
+   AND EXISTS (SELECT 1 FROM "user"
+                WHERE id = '<ID>' AND role = 'DOCTOR' AND doctor_request_status = 'APPROVED')
+RETURNING caregiver_id;
+
+COMMIT;
+
+-- Verificacion, despues del COMMIT: los tres deben dar 0.
+SELECT (SELECT count(*)
+          FROM medical_appointment
+         WHERE patient_id = '<ID>'
+           AND deleted_at IS NULL
+           AND status IN ('PENDING', 'CONFIRMED')
+       ) AS active_patient_appointments,
+       (SELECT count(*)
+          FROM caregiver_link
+         WHERE patient_id = '<ID>'
+           AND deleted_at IS NULL
+       ) AS active_caregiver_links,
+       (SELECT count(*)
+          FROM caregiver_request
+         WHERE patient_id = '<ID>'
+           AND deleted_at IS NULL
+       ) AS active_caregiver_requests;

@@ -30,11 +30,16 @@ public class MedicalHistory {
     @JoinColumn(name = "patient_id", nullable = false)
     private User patient;
 
+    // Relación con User (quien cargó la entrada); null en las anteriores a este campo
+    @ManyToOne
+    @JoinColumn(name = "author_id")
+    private User author;
+
     // Diagnóstico principal
     @Column(nullable = false)
     private String diagnosis;
 
-    // Observaciones adicionales del médico
+    // Observaciones adicionales de quien carga la entrada (paciente o médico)
     private String notes;
 
     // Fecha de registro del historial

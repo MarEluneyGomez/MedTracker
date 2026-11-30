@@ -272,7 +272,7 @@ Un vínculo entre un tutor y un paciente nace de una solicitud: el paciente busc
 - Al volver a `PENDING`, la fila toma la fecha del nuevo envío en `requested_at` y queda sin `responded_at` ni baja lógica.
 - Las solicitudes no vencen, y no hay aviso al tutor de una solicitud nueva.
 
-**Respuesta del tutor.** Al aceptar se vuelve a comprobar que los dos sigan vigentes y con su rol (`PATIENT` y `CAREGIVER`). Si el tutor está dado de baja responde 401 (su token ya no autentica) y si su rol en la base ya no es `CAREGIVER`, 403. Si el que no está disponible es el paciente (dado de baja o con otro rol) responde 409 (una solicitud que la baja de la cuenta ya dio de baja responde antes 404). Si se cumple, la solicitud queda `ACCEPTED` y se crea el vínculo en `caregiver_link`, o se reactiva si estaba dado de baja; el cuerpo de la respuesta es el vínculo (`caregiverId`, `patientId`, `createdAt`, `updatedAt`). Al rechazar queda `REJECTED` y no se crea ningún vínculo. En los dos casos se registra la fecha en `responded_at`.
+**Respuesta del tutor.** Al aceptar se vuelve a comprobar que los dos sigan vigentes y con su rol (`PATIENT` y `CAREGIVER`). Si el tutor está dado de baja responde 401 (su token ya no autentica) y si su rol en la base ya no es `CAREGIVER`, 403. Si la solicitud sigue `PENDING` y el que no está disponible es el paciente (dado de baja o con otro rol) responde 409. Una solicitud que ya se dio de baja, por la baja de la cuenta o por la aprobación del paciente como médico (bloque b del [alta de médicos](#alta-de-médicos)), responde antes 404. Si se cumple, la solicitud queda `ACCEPTED` y se crea el vínculo en `caregiver_link`, o se reactiva si estaba dado de baja; el cuerpo de la respuesta es el vínculo (`caregiverId`, `patientId`, `createdAt`, `updatedAt`). Al rechazar queda `REJECTED` y no se crea ningún vínculo. En los dos casos se registra la fecha en `responded_at`.
 
 **Listados.** El tutor ve solo las solicitudes recibidas que están `PENDING`; cada una trae `{patientId, patientName, requestedAt}`. El paciente ve las que envió que están `PENDING` o `REJECTED`; cada una trae `{caregiverId, caregiverName, status, requestedAt, respondedAt}`, con `respondedAt` en `null` si está `PENDING`. Las aceptadas se ven como vínculos (`GET /caregiver-links`) y las canceladas no aparecen. Ninguno de los dos listados incluye emails.
 
@@ -334,7 +334,7 @@ El contador no es atómico: pedidos paralelos pueden superar los 5 intentos ante
 
 El access token deja de servir de inmediato (401), porque el filtro JWT comprueba en cada pedido que el usuario siga vigente; el refresh y el login también responden 401.
 
-**Qué se conserva.** Los tratamientos, recordatorios, tomas, notificaciones, el historial médico, el nombre y el email no se modifican. El email **sigue ocupado**: registrarse otra vez con él responde 409 "El email ya está registrado".
+**Qué se conserva.** Los tratamientos, recordatorios, tomas, notificaciones, el historial médico, el nombre y el email no se modifican. El email **sigue ocupado**: registrarse otra vez con él responde 409 "El email ya está registrado". Como la baja es lógica y no toca el historial, el nombre de un autor dado de baja sigue visible en las entradas que escribió.
 
 **Médicos.** No pueden usar este endpoint (403), tampoco el paciente que pasó a ser médico por la aprobación de su pedido; qué hacer con esa baja es una decisión de producto pendiente. El alta la aprueba un operador (ver [Alta de médicos](#alta-de-médicos)) y la API no ofrece forma de darlos de baja.
 
@@ -421,14 +421,22 @@ La identidad sale siempre del token. Un recurso ajeno, inexistente o eliminado l
 - El paciente confirma sin depender de esta regla.
 - Los listados devuelven solo las citas en las que el usuario participa.
 
-**Pedido de médico y datos de matrícula.** Solo un `PATIENT` puede pedir ser médico, y solo para sí mismo: el usuario sale del token y el rol se lee de la base, no del token (un `CAREGIVER` o un `DOCTOR` reciben 403). La especialidad y la matrícula de un médico con pedido `APPROVED` las ve cualquier usuario autenticado en el listado de médicos, y quien puede ver su perfil reducido. El estado y la fecha del pedido solo los ve su dueño. Detalle en [Alta de médicos](#alta-de-médicos).
+**Pedido de médico y datos de matrícula.** Solo un `PATIENT` puede pedir ser médico, y solo para sí mismo: el usuario sale del token y el rol se lee de la base, no del token (un `CAREGIVER` o un `DOCTOR` reciben 403). La especialidad y la matrícula de un médico con pedido `APPROVED` las ve cualquier usuario autenticado en el listado de médicos, y quien puede ver su perfil reducido. El estado, la fecha y el motivo del rechazo solo los ve su dueño. Detalle en [Alta de médicos](#alta-de-médicos).
 
 **Limitaciones conocidas del historial médico.**
 
-- *No se guarda el autor de cada entrada.* `medical_history` no tiene un campo de autor (agregarlo exigiría migrar la base), así que no se distingue si una entrada la escribió el paciente o un médico.
+- *Autor de las entradas.* Quien puede leer una entrada ve su autor, así que un médico puede enterarse de qué otro médico atendió a ese paciente. Las entradas anteriores al registro del autor no lo tienen.
 - *Cita agendada por el médico y sin vencimiento.* Un médico ya no puede darse acceso al historial de un paciente agendando una cita por su cuenta ni confirmándola: la cita que agenda el médico nace `PENDING`, solo el paciente puede dejarla `CONFIRMED` y el historial exige `CONFIRMED`. El médico necesita una cita `CONFIRMED` para `GET /users/{pacienteId}` y para `GET /medical-appointments/patient/{pacienteId}`. Límites que se aceptan: no hay vencimiento, así que una cita `CONFIRMED` da acceso hasta que el paciente la cancele o la pase a `PENDING`, o hasta que alguno de los dos se dé de baja; el médico necesita conocer el `id` del paciente (no hay un listado de pacientes para médicos); el paciente ve el perfil reducido del médico (`id`, `name`, `email`, `role` y, si su pedido está `APPROVED`, la especialidad y la matrícula) con una cita `PENDING` o `CONFIRMED`; si el paciente retira el consentimiento pasando la cita a `PENDING`, el médico sigue leyendo la fecha, el motivo y el estado de esa cita con `GET /medical-appointments` y `GET /medical-appointments/{id}`, porque sigue siendo participante de la cita; y el 400 del alta de citas (usuario inexistente o con rol incorrecto) frente al 201 permite enumerar UUID, como ya ocurría.
 
 **Citas y acceso al historial médico.** La cita que agenda el paciente nace `CONFIRMED` y la que agenda el médico nace `PENDING`; el cliente no puede mandar el estado. Al agendar una cita, el paciente autoriza al médico a ver y crear su historial médico mientras la cita esté `CONFIRMED`; lo retira pasándola a `PENDING` o cancelándola. El paciente confirma, retira (pasándola a `PENDING`) o cancela; el médico solo puede cancelar. **Cambio de contrato para el frontend:** el médico ya no puede confirmar ni reabrir una cita (403); las citas del paciente nacen `CONFIRMED`; el paciente confirma las que agendó el médico con `PUT /medical-appointments/{id}/status?status=CONFIRMED`; y el médico necesita una cita `CONFIRMED` para ver o crear el historial médico de un paciente. Además, un médico con una cita solo `PENDING` recibe 404 en `GET /users/{pacienteId}` y 403 en `GET /medical-appointments/patient/{pacienteId}` hasta que el paciente la confirma; sigue viendo sus citas con `GET /medical-appointments` y `GET /medical-appointments/{id}`.
+
+**Autor de cada entrada del historial médico.** Cada entrada guarda quién la cargó. El autor sale siempre del token: un `authorId`, `authorName`, `authorRole` o un objeto `author` en el body se **ignoran** sin error. Las respuestas de `GET /medical-histories`, `GET /medical-histories/{id}`, `GET /medical-histories/patient/{id}` y `POST /medical-histories/register` suman a `id`, `patientId`, `diagnosis`, `notes` y `recordDate` tres campos:
+
+- `authorId` (UUID): usuario que cargó la entrada.
+- `authorName` (texto): su nombre. Se sigue mostrando aunque el autor se dé de baja o pierda el rol de médico.
+- `authorRole` (`PATIENT` / `DOCTOR`): no es el rol actual del usuario ni se guarda. Es `PATIENT` si el autor es el propio paciente de la entrada (`authorId` igual a `patientId`) y `DOCTOR` si no; no cambia si después aprueban o revocan al usuario.
+
+Los tres son `null` en las entradas anteriores a este cambio, que no se rellenan. Quien puede leer una entrada ve su autor (el paciente dueño y un médico con cita `CONFIRMED`); límite que se acepta: un médico que lee el historial puede enterarse de qué otro médico atendió a ese paciente. El request y los permisos de lectura y escritura no cambian. **Cambio de contrato para el frontend:** solo se agregan campos, que pueden venir en `null`, a las respuestas del historial; nada se rompe.
 
 **Superposición de citas del médico.** Toda cita dura 30 minutos (duración fija, sin columna de fin). `POST /medical-appointments/register` responde 409 "El médico ya tiene una cita en ese horario; las citas duran 30 minutos", sin guardar nada, si el médico tiene otra cita cuyo `date_time` dista menos de 30 minutos del pedido: con 29 minutos de diferencia chocan y con 30 exactos no. Bloquean las citas vigentes (`deleted_at` nulo) `PENDING` y `CONFIRMED`; no bloquean las `CANCELLED` ni las de un paciente dado de baja. La regla es igual agende quien agende. El chequeo corre dentro de una transacción y con un candado pesimista sobre la fila del médico, así que las altas de un mismo médico se serializan (también con varias instancias de la aplicación, porque el candado es de la base): de dos simultáneas que se superponen, la segunda recibe 409.
 
@@ -445,7 +453,7 @@ La identidad sale siempre del token. Un recurso ajeno, inexistente o eliminado l
 
 **Pendientes.**
 
-- La generación automática de dosis (registro, edición y reapertura de tratamiento, arranque, medianoche y `generate-daily`) no crea ni mueve dosis de hoy cuya hora pasó hace más de 5 minutos; un arranque tardío no las recrea. Un recordatorio genera como máximo una dosis por día: si ya tiene una de hoy en cualquier estado, ni la edición ni la generación automática crean otra. `POST /doses/register` aplica la misma regla: responde 409 si el recordatorio ya tiene una toma vigente ese día.
+- La generación automática de dosis (registro, edición y reapertura de tratamiento, arranque, medianoche y `generate-daily`) no crea ni mueve dosis de hoy cuya hora pasó hace más de 5 minutos; un arranque tardío no las recrea. El job (arranque, medianoche) y `generate-daily` solo generan dosis de tratamientos cuyo dueño es `PATIENT`; la generación puntual al registrar o editar un recordatorio y al reabrir un tratamiento no mira el rol. Un recordatorio genera como máximo una dosis por día: si ya tiene una de hoy en cualquier estado, ni la edición ni la generación automática crean otra. `POST /doses/register` aplica la misma regla: responde 409 si el recordatorio ya tiene una toma vigente ese día.
 - No existe un endpoint para dar de baja ni editar medicamentos: la baja lógica (`deleted_at`) solo se aplica por base de datos.
 - Al editar un recordatorio, la dosis `PENDING` de hoy no se elimina: se mueve al nuevo horario solo si este no pasó (margen de 5 minutos) y, si pasó o el nuevo patrón ya no incluye hoy, queda `PENDING` en su horario anterior.
 
@@ -515,19 +523,21 @@ El orden es: token y validaciones del DTO, usuario vigente, rol, límite de env�
 
 **2. Estados.** El pedido queda en `doctor_request_status` (`PENDING`, `APPROVED` o `REJECTED`) con su fecha en `doctor_requested_at`. Enviarlo lo deja `PENDING` con la fecha actual; reenviarlo mientras está `PENDING` pisa los datos y renueva la fecha; después de un `REJECTED`, un nuevo envío vuelve a `PENDING`.
 
-**3. Verificación y aprobación.** Un operador (Agustin o MarEluneyGomez) verifica en el registro público que la matrícula sea válida, que esté a nombre de la persona (comparando con el nombre de la cuenta) y que la especialidad coincida. Si los datos coinciden, aprueba. Si la matrícula, el nombre o la especialidad no coinciden o dejan dudas, puede escribir a la persona al email con el que se registró para pedir una aclaración antes de decidir (aprobar o rechazar); no es un paso obligatorio de cada aprobación. Si quien pide tiene tratamientos activos (columna `active_treatments_count` de la bandeja), hay que resolverlos o hablar con la persona antes de aprobar. No hay endpoint ni rol de administrador para esto (mejora futura), la aplicación no avisa al usuario y no se guarda el motivo del rechazo. El SQL está en [`database/operator-queries.sql`](database/operator-queries.sql):
+**3. Verificación y aprobación.** Un operador (Agustin o MarEluneyGomez) verifica en el registro público que la matrícula sea válida, que esté a nombre de la persona (comparando con el nombre de la cuenta) y que la especialidad coincida. Si los datos coinciden, aprueba. Si la matrícula, el nombre o la especialidad no coinciden o dejan dudas, puede escribir a la persona al email con el que se registró para pedir una aclaración antes de decidir (aprobar o rechazar); no es un paso obligatorio de cada aprobación. Si quien pide tiene tratamientos activos (columna `active_treatments_count` de la bandeja), hay que resolverlos o hablar con la persona antes de aprobar. Al rechazar o revocar, el operador puede dejar un motivo, que la persona ve en `doctorRequest.rejectionReason`. No hay endpoint ni rol de administrador para esto (mejora futura) y la aplicación no avisa al usuario. El SQL está en [`database/operator-queries.sql`](database/operator-queries.sql):
 
-- **a)** bandeja de pedidos pendientes, con la cantidad de otros usuarios vigentes (`same_license_count`) y de cuentas dadas de baja (`same_license_deleted_count`) que declararon la misma matrícula, y los tratamientos activos de quien pide (`active_treatments_count`);
-- **b)** aprobar: cambia el rol a `DOCTOR` y el estado a `APPROVED`;
-- **c)** rechazar: cambia el estado a `REJECTED` sin tocar el rol;
+- **a)** bandeja de pedidos pendientes, con la cantidad de otros usuarios vigentes (`same_license_count`) y de cuentas dadas de baja (`same_license_deleted_count`) que declararon la misma matrícula, los tratamientos activos de quien pide (`active_treatments_count`) y lo que aprobar le va a cancelar o dar de baja como paciente (`patient_appointments_count`, `caregiver_links_count` y `caregiver_requests_count`);
+- **b)** aprobar, en una transacción: cambia el rol a `DOCTOR` y el estado a `APPROVED`, cancela todas sus citas `PENDING` y `CONFIRMED` como paciente (también las pasadas, porque una `CONFIRMED` da acceso al historial) y da de baja sus solicitudes y vínculos de tutor como paciente. Las filas de esos tres cambios tienen que coincidir con los tres contadores de la bandeja (si no, `ROLLBACK` antes del `COMMIT`). Termina con una consulta de verificación que debe devolver 0 citas, 0 vínculos y 0 solicitudes activas como paciente;
+- **c)** rechazar: cambia el estado a `REJECTED` sin tocar el rol y guarda el motivo;
 - **d)** cargar la matrícula de médicos que ya existían;
-- **e)** revocar una aprobación, en una transacción: vuelve el rol a `PATIENT`, deja el pedido `REJECTED`, revoca los refresh tokens y cancela las citas `PENDING` y `CONFIRMED` donde figura como médico. No borra los historiales que ya cargó. La matrícula queda libre, porque el índice solo cubre los `APPROVED`.
+- **e)** revocar una aprobación, en una transacción: vuelve el rol a `PATIENT`, deja el pedido `REJECTED` (con motivo o sin él), revoca los refresh tokens y cancela las citas `PENDING` y `CONFIRMED` donde figura como médico. No borra los historiales que ya cargó. La matrícula queda libre, porque el índice solo cubre los `APPROVED`;
+- **f)** consulta de solo lectura: médicos que todavía tienen citas `PENDING` o `CONFIRMED`, vínculos o solicitudes como paciente (ids y cantidades);
+- **g)** limpiar eso en un médico con pedido `APPROVED`, en una transacción, con la misma comparación de filas y la misma verificación que el bloque b.
 
-Se ejecuta un bloque a la vez, reemplazando antes los valores entre `< >` (no ejecutar el archivo completo). Los bloques b, c y d deben devolver exactamente una fila; si b o c devuelven cero, el pedido cambió y hay que volver a mirar la bandeja. El bloque e se ejecuta sentencia por sentencia, revisando cada resultado antes del `COMMIT`. Las fechas usan la zona `America/Argentina/Buenos_Aires`: con otra `MEDTRACKER_TIMEZONE` hay que cambiarla en los bloques.
+Se ejecuta un bloque a la vez, reemplazando antes los valores entre `< >` (no ejecutar el archivo completo). Los bloques c y d deben devolver exactamente una fila. Los bloques b, e y g son transacciones: se ejecutan en `psql`, en una sola sesión, revisando cada resultado antes del `COMMIT`. **No** se corren sentencia por sentencia en el SQL Editor de Neon: allí no hay transacción ni bloqueo y un error a mitad dejaría cambios sueltos. No hay que dejar la transacción abierta, porque bloquea el login y el refresh de esa persona (a los 120 segundos sin actividad el servidor corta la sesión). El primer `SELECT` de los tres y el último `UPDATE` de b y e deben devolver exactamente una fila. Si b o c no encuentran el pedido, cambió y hay que volver a mirar la bandeja (en b, con `ROLLBACK`). El motivo es texto libre: se duplican las comillas simples y admite hasta 255 caracteres. Lo lee la persona, así que no lleva datos de terceros ni notas internas, y no se carga ninguno hasta que esta versión esté desplegada. Las fechas usan la zona `America/Argentina/Buenos_Aires`: con otra `MEDTRACKER_TIMEZONE` hay que cambiarla en los bloques.
 
 **Matrículas repetidas.** El índice único parcial `user_doctor_license_approved_key` cubre solo los pedidos `APPROVED` de usuarios no dados de baja, y compara tipo, número en forma canónica (mayúsculas, solo letras y dígitos, sin ceros iniciales: `012-345` y `12345` son la misma) y provincia en minúsculas. Dos pedidos `PENDING` con la misma matrícula se aceptan: el operador lo ve en el contador de la bandeja, y la segunda aprobación falla por el índice. Dar de baja a un médico (a mano, porque la API no lo permite) libera su matrícula. El índice distingue tildes: por la API la provincia se guarda siempre con su nombre canónico, pero en el bloque d hay que escribirla así a mano ("Córdoba", no "Cordoba"), porque la base no valida la lista de provincias ni el formato del número.
 
-**Qué cambia para el médico aprobado.** Cada usuario tiene un solo rol, así que deja de usar la aplicación como paciente. Conserva lo que ya tenía, pero no se le pueden crear tratamientos, citas ni historial como paciente (400 de usuario con otro rol), tampoco puede buscar tutores ni enviarles solicitudes de vínculo (403), y una solicitud que había dejado pendiente ya no se puede aceptar (409; los vínculos que ya tenía se conservan), no puede dar de alta medicamentos (403) y no puede darse de baja con `POST /users/me/deactivate` (403; decisión de producto pendiente).
+**Qué cambia para el médico aprobado.** Cada usuario tiene un solo rol, así que deja de usar la aplicación como paciente. Al aprobar se cancelan sus citas `PENDING` y `CONFIRMED` como paciente y se dan de baja sus solicitudes y vínculos de tutor como paciente. Conserva el resto (tratamientos incluidos), pero el job de generación de dosis, la omisión automática y el push dejan de procesarlo: sus tomas `PENDING` quedan como están. Crear o editar un recordatorio, reabrir un tratamiento y `POST /doses/register` todavía pueden generar tomas para un médico; esas tomas no reciben push ni se omiten solas. Además, no se le pueden crear tratamientos, citas ni historial como paciente (400 de usuario con otro rol), tampoco puede buscar tutores ni enviarles solicitudes de vínculo (403), no puede dar de alta medicamentos (403) y no puede darse de baja con `POST /users/me/deactivate` (403; decisión de producto pendiente).
 
 **Cuándo se ve el rol nuevo.** El rol viaja dentro del JWT, y `POST /auth/refresh` lo vuelve a leer de la base. Con el token anterior a la aprobación, el único chequeo que decide con el rol del token es el alta de medicamentos (`MedicationService`), así que un médico recién aprobado todavía puede crear medicamentos hasta que lo renueve. El frontend renueva la sesión solo cuando recibe un 401: para ver el modo médico al instante hay que cerrar sesión y volver a entrar; si no, cambia cuando vence el access token (24 h por defecto) y la app lo renueva.
 
@@ -538,6 +548,16 @@ UPDATE "user" SET role = 'DOCTOR' WHERE email = 'medico@example.com' AND deleted
 ```
 
 Debe devolver exactamente una fila; si devuelve cero, el usuario no existe, no es paciente o ya tiene un pedido.
+
+Este camino solo cambia el rol: no cancela citas ni da de baja solicitudes o vínculos de tutor (eso lo hace el bloque b). Usarlo solo si la cuenta no tiene ninguno como paciente ni tratamientos activos; antes del `UPDATE`, los cuatro números de esta consulta deben ser 0 (si hay tratamientos activos, resolverlos antes):
+
+```sql
+SELECT (SELECT count(*) FROM medical_appointment WHERE patient_id = u.id AND deleted_at IS NULL AND status IN ('PENDING', 'CONFIRMED')) AS citas,
+       (SELECT count(*) FROM caregiver_link WHERE patient_id = u.id AND deleted_at IS NULL) AS vinculos,
+       (SELECT count(*) FROM caregiver_request WHERE patient_id = u.id AND deleted_at IS NULL) AS solicitudes,
+       (SELECT count(*) FROM treatment WHERE user_id = u.id AND deleted_at IS NULL AND completed = false) AS tratamientos
+  FROM "user" u WHERE u.email = 'medico@example.com';
+```
 
 No hay que promover así a quien tiene un pedido `PENDING` (se aprueba con el bloque b) ni `REJECTED` (tiene que reenviarlo): el bloque b exige `PATIENT` y `PENDING`, y el d exige que no haya pedido, así que quedaría como médico sin matrícula publicada.
 
@@ -556,22 +576,27 @@ VALUES ('Dra. Ejemplo', 'medico@example.com', '<hash BCrypt generado>', 'DOCTOR'
 
 Para auditar los médicos existentes: `SELECT id, name, email, created_at, doctor_request_status FROM "user" WHERE role = 'DOCTOR' AND deleted_at IS NULL ORDER BY created_at;` (los que tienen `doctor_request_status` en `NULL` todavía no tienen la matrícula cargada).
 
-**Qué se publica.** `GET /users?role=DOCTOR`, los demás listados de `GET /users` y el perfil reducido de `GET /users/{id}` incluyen `specialty`, `licenseType`, `licenseNumber` y `licenseProvince`, con valor solo para un médico con pedido `APPROVED`; en cualquier otro caso van en `null`. Los médicos que ya existían quedan así hasta que un operador cargue su matrícula con el bloque d. El estado y la fecha del pedido solo los ve su dueño, dentro de `doctorRequest` en su propio usuario (`GET /users/{id}` propio, login y refresh); `doctorRequest` es `null` si nunca hizo un pedido. No existe `GET /users/me`.
+**Qué se publica.** `GET /users?role=DOCTOR`, los demás listados de `GET /users` y el perfil reducido de `GET /users/{id}` incluyen `specialty`, `licenseType`, `licenseNumber` y `licenseProvince`, con valor solo para un médico con pedido `APPROVED`; en cualquier otro caso van en `null`. Los médicos que ya existían quedan así hasta que un operador cargue su matrícula con el bloque d. El estado, la fecha y el motivo del rechazo solo los ve su dueño, dentro de `doctorRequest` en su propio usuario (`GET /users/{id}` propio, login y refresh); `doctorRequest` es `null` si nunca hizo un pedido. No existe `GET /users/me`.
 
 **Cambio de contrato para el frontend:**
 
 - Hay un endpoint nuevo, `PUT /users/me/doctor-request`, y falta la pantalla "Quiero ser médico".
 - Antes de enviar, la pantalla debe avisar que ser médico implica dejar de usar la aplicación como paciente.
 - Tras la aprobación, el usuario tiene que cerrar sesión y volver a entrar para ver el modo médico al instante.
-- El propio usuario trae `doctorRequest`, con `status`, `specialty`, `licenseType`, `licenseNumber`, `licenseProvince` y `requestedAt`.
+- El propio usuario trae `doctorRequest`, con `status`, `specialty`, `licenseType`, `licenseNumber`, `licenseProvince`, `requestedAt` y `rejectionReason` (el motivo cargado por el operador; `null` si el estado no es `REJECTED` o no se cargó ninguno).
 - Los listados de usuarios y de médicos y el perfil reducido traen cuatro campos nuevos; agregar campos no rompe al frontend actual.
+- Al aprobar a alguien como médico, sus solicitudes de vínculo pendientes se dan de baja: si el tutor intenta aceptar una que tenía en pantalla, recibe 404 y no 409.
 - El selector de rol del registro todavía ofrece "Médico", que la API rechaza con 400.
 - Cuando cambia el rol hay que cancelar los avisos locales de tomas ya programados.
-- Las pantallas de médico y de citas deberían decidir por la posición en la cita (`doctorId === user.id`) y no por el rol: quien pasa a ser médico conserva las citas que tenía como paciente.
+- Las pantallas de médico y de citas deberían decidir por la posición en la cita (`doctorId === user.id`) y no por el rol: quien pasa a ser médico sigue viendo las citas que tuvo como paciente (las que estaban activas, ya `CANCELLED`).
 
 **Limitaciones conocidas del alta de médicos.**
 
-- No hay administrador, aviso al usuario ni motivo del rechazo.
+- No hay administrador.
+- No hay aviso por push al aprobar o rechazar: la persona lo ve cuando la app vuelve a leer su usuario.
+- Quien fue aprobado antes de que el bloque b cancelara y diera de baja puede conservar citas, solicitudes y vínculos como paciente. Se detecta con la consulta f de [`database/operator-queries.sql`](database/operator-queries.sql) y, si el pedido está `APPROVED`, se limpia con el bloque g.
+- Un alta a nombre de la persona (cita, vínculo o solicitud) simultánea con el bloque b, entre sus sentencias o alrededor del `COMMIT`, podría quedar activa. La verificación final solo ve lo ya guardado cuando se corre; conviene repasar después con la consulta f.
+- Las consultas de acceso no miran el rol de quien figura como paciente: una cita o un vínculo que quede activo sigue dando acceso a sus datos aunque ya sea médico.
 - La verificación de la matrícula es manual: la aplicación no la contrasta con ningún registro.
 - El nombre de la cuenta lo escribe quien se registra, así que no prueba su identidad: la verificación depende del criterio del operador.
 - Aprobar no toca los tratamientos activos: la bandeja los cuenta (`active_treatments_count`) y el operador tiene que resolverlos antes.
@@ -581,7 +606,7 @@ Para auditar los médicos existentes: `SELECT id, name, email, created_at, docto
 - Un pedido `APPROVED` conserva en `doctor_requested_at` la fecha del pedido; no hay un campo con la fecha de aprobación.
 - Qué hacer con la baja de un médico está pendiente de decisión.
 - Cualquier usuario autenticado ve el nombre, la especialidad y la matrícula de los médicos aprobados.
-- Los tests usan repositorios mockeados: la migración, el SQL de operadores y el `UPDATE` del pedido están sin verificar contra una base real.
+- Los tests usan repositorios mockeados: las migraciones, el SQL de operadores, el `UPDATE` del pedido y los filtros por rol de las consultas están sin verificar contra una base real.
 
 La zona horaria que define "hoy" y la hora del job diario se configura con `medtracker.timezone` (variable `MEDTRACKER_TIMEZONE`, por defecto `America/Argentina/Buenos_Aires`). Para que la generación sea idempotente también a nivel base, `database/schema.sql` incluye el índice único `dose_reminder_scheduled_key`; en una base ya creada hay que aplicarlo a mano:
 
@@ -594,7 +619,7 @@ CREATE UNIQUE INDEX dose_reminder_scheduled_key ON dose (reminder_id, scheduled_
 
 #### Omisión automática de tomas (RN-04)
 
-Un job (`DoseAutoSkipScheduler`) corre cada 5 minutos y pasa a `SKIPPED` las tomas `PENDING` cuyo `scheduledAt` es anterior a (ahora − 2 horas), con el mismo reloj y zona que el resto (`medtracker.timezone`). Es un `UPDATE` masivo y condicional: solo toca tomas vigentes de recordatorios, tratamientos y usuarios que no estén dados de baja, no modifica `confirmedAt` (queda nulo, igual que una omisión manual) y no pisa una toma que otro pedido ya confirmó u omitió. Es idempotente. La primera ejecución ocurre pasado un intervalo desde el arranque de la app, no al arrancar. No confundir con la generación: esta no crea dosis de hoy con más de 5 minutos de retraso; el job omite las que ya existen con más de 120 minutos.
+Un job (`DoseAutoSkipScheduler`) corre cada 5 minutos y pasa a `SKIPPED` las tomas `PENDING` cuyo `scheduledAt` es anterior a (ahora − 2 horas), con el mismo reloj y zona que el resto (`medtracker.timezone`). Es un `UPDATE` masivo y condicional: solo toca tomas vigentes de recordatorios, tratamientos y usuarios que no estén dados de baja y cuyo dueño es `PATIENT` (si alguien vuelve a ser paciente, el ciclo siguiente omite las que quedaron vencidas), no modifica `confirmedAt` (queda nulo, igual que una omisión manual) y no pisa una toma que otro pedido ya confirmó u omitió. Es idempotente. La primera ejecución ocurre pasado un intervalo desde el arranque de la app, no al arrancar. No confundir con la generación: esta no crea dosis de hoy con más de 5 minutos de retraso; el job omite las que ya existen con más de 120 minutos.
 
 | Propiedad | Variable de entorno | Por defecto | Qué hace |
 |---|---|---|---|
@@ -635,7 +660,7 @@ Un job (`DosePushScheduler`) envía un push al paciente dueño del tratamiento (
 - **Cliente FCM (`provider=fcm`), credenciales:** solo por variable de entorno, nunca en el repositorio: `MEDTRACKER_PUSH_FCM_CREDENTIALS_JSON` (contenido del JSON, tiene prioridad) o `GOOGLE_APPLICATION_CREDENTIALS` (ruta al archivo). Si no hay ninguna, la app no arranca, aunque `enabled=false`. Si hay ambas, se usa el contenido y se avisa con un `warn`. Tiene que ser una cuenta de servicio y el archivo no puede pesar más de 64 KB. Los mensajes de error no incluyen rutas ni contenido. La cuenta de servicio solo necesita el rol "Administrador de la API de Firebase Cloud Messaging". No pasar el JSON por línea de comandos.
 - **Hilos de los jobs:** antes los jobs programados compartían un solo hilo, así que un envío lento retrasaba la omisión automática de tomas (RN-04). Ahora son 2 y, al apagar la app, se espera al envío en curso hasta 30 s.
 - **Tope por ciclo:** un ciclo del job no empieza tomas nuevas pasados 45 segundos (el envío en curso termina, con sus propios timeouts). Si corta, deja un `warn` con solo números; las tomas sin procesar se reintentan en el ciclo siguiente.
-- **Qué toma es elegible:** `PENDING`, vigente junto con su recordatorio (activo), su tratamiento (sin baja y no completado) y su usuario (sin baja); el usuario tiene un `fcm_token` no vacío; `scheduledAt` es anterior o igual a (ahora − demora) y posterior a (ahora − demora − ventana de recuperación), en la zona `medtracker.timezone`; y la toma no tiene notificación todavía. Cada ciclo procesa hasta 200 tomas, las más antiguas primero.
+- **Qué toma es elegible:** `PENDING`, vigente junto con su recordatorio (activo), su tratamiento (sin baja y no completado) y su usuario (sin baja y con rol `PATIENT`, tanto en la consulta como al releer); el usuario tiene un `fcm_token` no vacío; `scheduledAt` es anterior o igual a (ahora − demora) y posterior a (ahora − demora − ventana de recuperación), en la zona `medtracker.timezone`; y la toma no tiene notificación todavía. Cada ciclo procesa hasta 200 tomas, las más antiguas primero.
 - **Qué pasa con cada toma:** se relee de la base la toma con su recordatorio, su tratamiento y su usuario, y se verifica que sigan vigentes (el token que se usa es el releído, no el de la consulta); se reserva una `notification` con `dose_id` (único: una por toma, también entre varias instancias); se llama al proveedor fuera de toda transacción. Si se entrega, la `notification` queda. Si el token es inválido, se borra la reserva y se pone el `fcmToken` del usuario en `null` (solo si sigue siendo el mismo token). Si hay un error transitorio, se borra la reserva y el próximo ciclo reintenta mientras la toma siga dentro de la ventana. Con FCM, solo el código `UNREGISTERED` se trata como token inválido. Todo lo demás (argumento inválido, sender mismatch, cuota, servicio no disponible, error interno, error de autenticación, cualquier excepción) cuenta como error transitorio: se libera la reserva y no se borra el token, porque un error de configuración no debe borrar los tokens de todos los usuarios. Por eso `GET /notifications` solo muestra avisos realmente enviados. Un fallo en una toma no corta el procesamiento de las demás.
 - **Garantía "como máximo una vez":** si la app se cae entre la reserva y el envío, ese aviso se pierde; y si fallara el borrado de una reserva, esa toma queda con una `notification` sin entregar y no se reintenta. Se prefiere no avisar a avisar dos veces.
 - **Notificaciones eliminadas:** una notificación eliminada lógicamente (`deleted_at`) sigue contando como ya enviada, así que esa toma no se vuelve a avisar; hoy ningún endpoint elimina notificaciones.
@@ -732,6 +757,7 @@ Un job (`DosePushScheduler`) envía un push al paciente dueño del tratamiento (
 | doctor_license_province | VARCHAR(100) (nullable) | Provincia que emitió la matrícula; tiene valor si y solo si el tipo es `PROVINCIAL` (`CHECK`) |
 | doctor_request_status | VARCHAR(20) (nullable) | Estado del pedido: `PENDING` / `APPROVED` / `REJECTED` (restringido con `CHECK`) |
 | doctor_requested_at | TIMESTAMP (nullable) | Fecha del último envío del pedido (o de la carga manual de la matrícula). Con la especialidad, el tipo, el número y el estado se cargan todos juntos o ninguno (`CHECK`) |
+| doctor_request_rejection_reason | VARCHAR(255) (nullable) | Motivo del rechazo o la revocación, cargado por el operador. Solo puede tener valor, y no vacío, con el estado `REJECTED` (`CHECK`) |
 | created_at | TIMESTAMP | Fecha de alta del registro |
 | updated_at | TIMESTAMP | Fecha de última modificación del registro |
 | deleted_at | TIMESTAMP (nullable) | Fecha de eliminación lógica (soft delete). NULL si el registro está activo |
@@ -878,8 +904,9 @@ Además de la clave primaria y las claves foráneas: el `CHECK` `caregiver_reque
 |---|---|---|
 | id | UUID | Identificador único |
 | patient_id | FK → user.id | Paciente al que pertenece el registro |
+| author_id | FK → user.id (nullable) | Usuario que cargó la entrada, tomado del token; sin `ON DELETE`. NULL en las entradas anteriores a este campo |
 | diagnosis | VARCHAR | Diagnóstico principal |
-| notes | TEXT (nullable) | Observaciones adicionales del médico |
+| notes | TEXT (nullable) | Observaciones adicionales de quien carga la entrada (paciente o médico) |
 | record_date | TIMESTAMP | Fecha del registro del historial |
 | created_at | TIMESTAMP | Fecha de alta del registro |
 | updated_at | TIMESTAMP | Fecha de última modificación del registro |
@@ -987,6 +1014,10 @@ La reversión está en `database/rollback-notification-dose-id.sql` y aborta si 
 **9. Pedido de médico y matrícula.** `user` suma seis columnas, todas **nullable y sin `DEFAULT`**: `doctor_specialty`, `doctor_license_type`, `doctor_license_number`, `doctor_license_province`, `doctor_request_status` y `doctor_requested_at`. Se agregan cuatro `CHECK` (`user_doctor_license_type_check`, `user_doctor_request_status_check`, `user_doctor_request_complete_check` y `user_doctor_license_province_check`) y el índice único parcial `user_doctor_license_approved_key`, que requiere PostgreSQL 15 o superior (`NULLS NOT DISTINCT`). Es un cambio aditivo en una transacción, en `database/migration-doctor-request.sql`; la reversión está en `database/rollback-doctor-request.sql` y aborta si ya hay datos cargados en esas columnas, porque revertir los perdería. Para revertir, primero se vuelve a la versión anterior de la aplicación y después se corre el rollback. Como la entidad las mapea y `ddl-auto=validate` las exige, **hay que migrar antes de desplegar** esta versión; la versión anterior sigue funcionando sobre la base migrada (Hibernate en `validate` ignora las columnas de más).
 
 **10. Solicitudes de vínculo.** Tabla nueva `caregiver_request` (ver el [diccionario de datos](#tabla-caregiver_request)): clave primaria (`caregiver_id`, `patient_id`), las dos con FK a `user`, y un `CHECK` sobre `status`. `caregiver_link` no cambia y los vínculos existentes se conservan como aceptados. Es un cambio aditivo en una transacción, en `database/migration-caregiver-request.sql`; la reversión está en `database/rollback-caregiver-request.sql` y aborta si hay solicitudes pendientes (`status` `PENDING` y `deleted_at` nulo); si no las hay, borra la tabla: se pierden las solicitudes aceptadas, rechazadas y canceladas, pero no los vínculos. Para revertir, primero se vuelve a la versión anterior de la aplicación y después se corre el rollback. Como la entidad la mapea y `ddl-auto=validate` la exige, **hay que migrar antes de desplegar** esta versión; la versión anterior sigue funcionando sobre la base migrada. **Riesgo al desplegar y al revertir:** una instancia con la versión anterior sobre la misma base vuelve a exponer `POST /caregiver-links/register` y permite vincular sin el consentimiento del tutor. Por eso, al desplegar se apagan las instancias viejas antes de habilitar las nuevas; y antes de revertir la aplicación hay que considerar que ese riesgo vuelve mientras corra la versión anterior, y que los vínculos creados así se conservan.
+
+**11. Motivo del rechazo.** `user` suma `doctor_request_rejection_reason VARCHAR(255)`, **nullable y sin `DEFAULT`**, y el `CHECK` `user_doctor_rejection_reason_check`. Es un cambio aditivo en una transacción, en `database/migration-doctor-rejection-reason.sql`. Orden de despliegue: **(1)** migrar, antes de desplegar (`ddl-auto=validate` exige la columna); **(2)** desplegar esta versión; **(3)** recién entonces cargar el primer motivo. La versión anterior funciona sobre la base migrada solo mientras no haya motivos: no los limpia al reenviar el pedido y ese reenvío violaría el `CHECK`. La reversión está en `database/rollback-doctor-rejection-reason.sql` y aborta si hay algún motivo cargado; primero se vuelve a la versión anterior de la aplicación. Hay que correrla antes que `rollback-doctor-request.sql`.
+
+**12. Autor del historial médico.** `medical_history` suma `author_id UUID REFERENCES "user"(id)`, **nullable y sin `DEFAULT`**, sin `ON DELETE` y sin índice: las entradas existentes quedan sin autor y no se rellenan. Es un cambio aditivo en una transacción, en `database/migration-medical-history-author.sql`. La reversión está en `database/rollback-medical-history-author.sql` y aborta si hay alguna entrada con autor, porque revertir lo perdería; primero se vuelve a la versión anterior de la aplicación y después se corre el rollback. Como la entidad la mapea y `ddl-auto=validate` la exige, **hay que migrar antes de desplegar** esta versión; la versión anterior sigue funcionando sobre la base migrada (Hibernate en `validate` ignora las columnas de más). Si el rollback aborta, se puede respaldar `id` y `author_id` fuera del repositorio, poner `author_id` en `NULL` y volver a correrlo, o dejar la columna. La migración y el rollback pueden bloquear también la tabla `user` mientras duran, así que conviene correrlos con poco tráfico.
 
 ---
 
@@ -1154,12 +1185,12 @@ La reversión está en `database/rollback-notification-dose-id.sql` y aborta si 
   1. El paciente envía su especialidad y su matrícula (nacional o provincial).
   2. El sistema valida los datos y guarda el pedido como `PENDING`.
   3. Un operador verifica la matrícula en el registro público.
-  4. El operador aprueba el pedido y el usuario pasa a tener rol `DOCTOR`.
+  4. El operador aprueba el pedido: el usuario pasa a tener rol `DOCTOR`, se cancelan sus citas activas como paciente y se dan de baja sus solicitudes y vínculos de tutor.
 - **Flujos alternativos:**
   - **1a.** El usuario no es paciente → el sistema responde "Solo un paciente puede pedir ser médico".
   - **2a.** Algún dato falta o no es válido → el sistema informa los campos inválidos y no guarda el pedido.
   - **2b.** Demasiados envíos seguidos → el sistema bloquea nuevos envíos durante 15 minutos.
-  - **4a.** El operador no puede verificar la matrícula → rechaza el pedido (`REJECTED`); el usuario sigue siendo paciente y puede volver a enviarlo.
+  - **4a.** El operador no puede verificar la matrícula → rechaza el pedido (`REJECTED`) indicando el motivo; el usuario sigue siendo paciente, ve el motivo y puede volver a enviarlo.
 - **Postcondición:** El usuario queda como médico aprobado, con su especialidad y matrícula visibles en el listado de médicos.
 
 ---
@@ -1180,7 +1211,7 @@ La reversión está en `database/rollback-notification-dose-id.sql` y aborta si 
   - **3b.** Demasiadas búsquedas o envíos seguidos → el sistema los bloquea temporalmente.
   - **4a.** El tutor rechaza la solicitud → queda `REJECTED`, sin vínculo; el paciente puede volver a enviarla.
   - **4b.** El paciente cancela la solicitud antes de la respuesta → se da de baja y el tutor deja de verla.
-  - **5a.** El paciente ya no está vigente o cambió de rol → el sistema no crea el vínculo (409). Si es el tutor el que está dado de baja o cambió de rol, tampoco lo crea (401 o 403).
+  - **5a.** El paciente ya no está vigente o cambió de rol → el sistema no crea el vínculo (404 si la solicitud ya se dio de baja, como al darse de baja la cuenta o al aprobarlo como médico; 409 si sigue pendiente). Si es el tutor el que está dado de baja o cambió de rol, tampoco lo crea (401 o 403).
 - **Postcondición:** El tutor puede gestionar los tratamientos, recordatorios y tomas del paciente. Cualquiera de los dos puede cortar el vínculo en cualquier momento; para restablecerlo hace falta una nueva solicitud aceptada.
 
 ---

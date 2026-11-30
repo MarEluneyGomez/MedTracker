@@ -133,7 +133,8 @@ class DosePushServiceTest {
     }
 
     private void stubCandidates(Dose... doses) {
-        when(doseRepository.findPushCandidates(any(), any(), eq(Dose.DoseStatus.PENDING), eq(FIRST_PAGE)))
+        when(doseRepository.findPushCandidates(any(), any(), eq(Dose.DoseStatus.PENDING),
+                eq(User.Role.PATIENT), eq(FIRST_PAGE)))
                 .thenReturn(List.of(doses));
     }
 
@@ -354,7 +355,7 @@ class DosePushServiceTest {
         defaultService().sendDuePushes();
 
         verify(doseRepository).findPushCandidates(NOW.minusMinutes(45), NOW.minusMinutes(15),
-                Dose.DoseStatus.PENDING, FIRST_PAGE);
+                Dose.DoseStatus.PENDING, User.Role.PATIENT, FIRST_PAGE);
     }
 
     @Test
@@ -362,7 +363,7 @@ class DosePushServiceTest {
         service(0, 30, "", 120).sendDuePushes();
 
         verify(doseRepository).findPushCandidates(NOW.minusMinutes(30), NOW,
-                Dose.DoseStatus.PENDING, FIRST_PAGE);
+                Dose.DoseStatus.PENDING, User.Role.PATIENT, FIRST_PAGE);
     }
 
     @Test
@@ -432,6 +433,22 @@ class DosePushServiceTest {
             stubReread(reread);
         }
         stubCandidates(snapshots);
+
+        DosePushService.PushRunResult result = defaultService().sendDuePushes();
+
+        assertThat(result).isEqualTo(new DosePushService.PushRunResult(0, 0, 0, 0));
+        verify(notificationRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(pushSender);
+    }
+
+    // El dueño dejó de ser paciente después de la consulta de candidatos
+    @Test
+    void anOwnerWhoIsNoLongerAPatientOnRereadIsNotReservedNorSent() {
+        Dose snapshot = dose("token-1", "Tomar");
+        Dose reread = copyOf(snapshot);
+        reread.getReminder().getTreatment().getUser().setRole(User.Role.DOCTOR);
+        stubCandidates(snapshot);
+        stubReread(reread);
 
         DosePushService.PushRunResult result = defaultService().sendDuePushes();
 
@@ -617,7 +634,7 @@ class DosePushServiceTest {
         assertThat(result).isEqualTo(new DosePushService.PushRunResult(1, 1, 0, 0));
         // La consulta de candidatas sigue usando el "ahora" de inicio del ciclo
         verify(doseRepository).findPushCandidates(NOW.minusMinutes(45), NOW.minusMinutes(15),
-                Dose.DoseStatus.PENDING, FIRST_PAGE);
+                Dose.DoseStatus.PENDING, User.Role.PATIENT, FIRST_PAGE);
         ArgumentCaptor<PushMessage> messages = ArgumentCaptor.forClass(PushMessage.class);
         verify(pushSender, times(2)).send(messages.capture());
         // scheduledAt + 120 min - ahora: 100 min al inicio, 99 min 40 s tras los 20 s
@@ -697,16 +714,16 @@ class DosePushServiceTest {
         service(15, 30, " " + a + " , " + b + ",", 120).sendDuePushes();
 
         verify(doseRepository).findPushCandidatesForUsers(NOW.minusMinutes(45), NOW.minusMinutes(15),
-                Dose.DoseStatus.PENDING, Set.of(a, b), FIRST_PAGE);
-        verify(doseRepository, never()).findPushCandidates(any(), any(), any(), any());
+                Dose.DoseStatus.PENDING, Set.of(a, b), User.Role.PATIENT, FIRST_PAGE);
+        verify(doseRepository, never()).findPushCandidates(any(), any(), any(), any(), any());
     }
 
     @Test
     void withoutAllowedUserIdsItUsesTheUnrestrictedQuery() {
         defaultService().sendDuePushes();
 
-        verify(doseRepository).findPushCandidates(any(), any(), any(), any());
-        verify(doseRepository, never()).findPushCandidatesForUsers(any(), any(), any(), any(), any());
+        verify(doseRepository).findPushCandidates(any(), any(), any(), any(), any());
+        verify(doseRepository, never()).findPushCandidatesForUsers(any(), any(), any(), any(), any(), any());
     }
 
     @Test
