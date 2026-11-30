@@ -21,8 +21,8 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     // Buscar notificaciones por estado de lectura
     List<Notification> findByRead(boolean read);
 
-    // Si la toma ya tiene notificación (sea de quien sea)
-    boolean existsByDoseId(UUID doseId);
+    // Si ese usuario ya tiene la notificación de esa toma
+    boolean existsByDoseIdAndUserId(UUID doseId, UUID userId);
 
     // Buscar notificaciones por recordatorio
     List<Notification> findByReminderId(UUID reminderId);
