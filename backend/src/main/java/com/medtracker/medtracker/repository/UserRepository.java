@@ -90,15 +90,17 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     // Guarda el pedido de alta como médico solo si el usuario sigue vigente y es
     // paciente; "now" queda como fecha del pedido y como updatedAt (un UPDATE
-    // masivo no dispara @UpdateTimestamp). User.role es un enum nativo
-    // (user_role): por eso va como parámetro y no como literal, igual que en
+    // masivo no dispara @UpdateTimestamp). Borra el motivo de un rechazo
+    // anterior: la base solo lo admite con el pedido REJECTED. User.role es un
+    // enum nativo (user_role): por eso va como parámetro y no como literal, igual que en
     // DoseRepository. Devuelve las filas afectadas.
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update User u set u.doctorSpecialty = :specialty, u.doctorLicenseType = :licenseType,
                 u.doctorLicenseNumber = :licenseNumber, u.doctorLicenseProvince = :licenseProvince,
-                u.doctorRequestStatus = :status, u.doctorRequestedAt = :now, u.updatedAt = :now
+                u.doctorRequestStatus = :status, u.doctorRequestedAt = :now, u.updatedAt = :now,
+                u.doctorRequestRejectionReason = null
             where u.id = :id and u.deletedAt is null and u.role = :patient
             """)
     int updateDoctorRequestIfPatient(@Param("id") UUID id,
