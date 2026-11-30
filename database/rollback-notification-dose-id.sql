@@ -1,3 +1,5 @@
+-- Obsoleto tras migration-notification-dose-user-unique.sql: sobre una base migrada
+-- este script falla siempre. Usar rollback-notification-dose-user-unique.sql.
 -- Reversion de migration-notification-dose-id.sql.
 -- Aborta si hay notificaciones con dose_id: revertir las perderia.
 BEGIN;

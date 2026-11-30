@@ -145,7 +145,7 @@ public interface DoseRepository extends JpaRepository<Dose, UUID> {
 
     // Tomas PENDING vigentes (toma, recordatorio activo, tratamiento sin baja y
     // no completado, y usuario sin baja y paciente) de usuarios con fcmToken, programadas en (from, to] y sin
-    // notificación todavía, las más antiguas primero. Son dos consultas porque
+    // notificación del dueño todavía, las más antiguas primero. Son dos consultas porque
     // no se pasa una colección vacía como parámetro: esta es para todos.
     @Query("""
             select d from Dose d join fetch d.reminder r join fetch r.treatment t join fetch t.user u
@@ -154,7 +154,7 @@ public interface DoseRepository extends JpaRepository<Dose, UUID> {
               and u.role = :patient
               and u.fcmToken is not null and length(trim(u.fcmToken)) > 0
               and d.scheduledAt > :from and d.scheduledAt <= :to
-              and not exists (select n.id from Notification n where n.dose.id = d.id)
+              and not exists (select n.id from Notification n where n.dose.id = d.id and n.user.id = u.id)
             order by d.scheduledAt asc, d.id asc
             """)
     List<Dose> findPushCandidates(@Param("from") LocalDateTime from,
@@ -171,7 +171,7 @@ public interface DoseRepository extends JpaRepository<Dose, UUID> {
               and u.role = :patient
               and u.fcmToken is not null and length(trim(u.fcmToken)) > 0
               and d.scheduledAt > :from and d.scheduledAt <= :to
-              and not exists (select n.id from Notification n where n.dose.id = d.id)
+              and not exists (select n.id from Notification n where n.dose.id = d.id and n.user.id = u.id)
               and u.id in :userIds
             order by d.scheduledAt asc, d.id asc
             """)
@@ -181,4 +181,59 @@ public interface DoseRepository extends JpaRepository<Dose, UUID> {
                                           @Param("userIds") Collection<UUID> userIds,
                                           @Param("patient") User.Role patient,
                                           Pageable pageable);
+
+    // Un aviso pendiente a un tutor: la toma y el tutor que lo recibe
+    interface CaregiverPushCandidate {
+        UUID getDoseId();
+
+        UUID getCaregiverId();
+    }
+
+    // Pares (toma, tutor) para avisar a los cuidadores: las mismas condiciones de
+    // la toma que findPushCandidates (sin exigir token al paciente), con vínculo
+    // activo, tutor sin baja, cuidador y con fcmToken, y sin notificación de esa
+    // toma para ese tutor. Esta es para todos.
+    @Query("""
+            select d.id as doseId, c.id as caregiverId
+            from Dose d join d.reminder r join r.treatment t join t.user u
+              join CaregiverLink l on l.patient.id = u.id join l.caregiver c
+            where d.status = :pending and d.deletedAt is null and r.deletedAt is null and r.active = true
+              and t.deletedAt is null and t.completed = false and u.deletedAt is null
+              and u.role = :patient
+              and l.deletedAt is null and c.deletedAt is null and c.role = :caregiver
+              and c.fcmToken is not null and length(trim(c.fcmToken)) > 0
+              and d.scheduledAt > :from and d.scheduledAt <= :to
+              and not exists (select n.id from Notification n where n.dose.id = d.id and n.user.id = c.id)
+            order by d.scheduledAt asc, d.id asc, c.id asc
+            """)
+    List<CaregiverPushCandidate> findCaregiverPushCandidates(@Param("from") LocalDateTime from,
+                                                             @Param("to") LocalDateTime to,
+                                                             @Param("pending") Dose.DoseStatus pending,
+                                                             @Param("patient") User.Role patient,
+                                                             @Param("caregiver") User.Role caregiver,
+                                                             Pageable pageable);
+
+    // Igual que findCaregiverPushCandidates, con el paciente y el tutor entre los
+    // usuarios indicados (no vacíos)
+    @Query("""
+            select d.id as doseId, c.id as caregiverId
+            from Dose d join d.reminder r join r.treatment t join t.user u
+              join CaregiverLink l on l.patient.id = u.id join l.caregiver c
+            where d.status = :pending and d.deletedAt is null and r.deletedAt is null and r.active = true
+              and t.deletedAt is null and t.completed = false and u.deletedAt is null
+              and u.role = :patient
+              and l.deletedAt is null and c.deletedAt is null and c.role = :caregiver
+              and c.fcmToken is not null and length(trim(c.fcmToken)) > 0
+              and d.scheduledAt > :from and d.scheduledAt <= :to
+              and not exists (select n.id from Notification n where n.dose.id = d.id and n.user.id = c.id)
+              and u.id in :userIds and c.id in :userIds
+            order by d.scheduledAt asc, d.id asc, c.id asc
+            """)
+    List<CaregiverPushCandidate> findCaregiverPushCandidatesForUsers(@Param("from") LocalDateTime from,
+                                                                     @Param("to") LocalDateTime to,
+                                                                     @Param("pending") Dose.DoseStatus pending,
+                                                                     @Param("userIds") Collection<UUID> userIds,
+                                                                     @Param("patient") User.Role patient,
+                                                                     @Param("caregiver") User.Role caregiver,
+                                                                     Pageable pageable);
 }
