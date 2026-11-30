@@ -182,7 +182,7 @@ export default function RegisterScreen() {
             <Text style={styles.hint}>
               Tu cuenta se crea como paciente y tu matrícula queda en revisión. Cuando la
               verifiquemos, pasa a ser solo de médico: las citas que hayas sacado como paciente se
-              cancelan y dejás de ver tus tratamientos.
+              cancelan, se quitan los tutores que hayas agregado y dejás de ver tus tratamientos.
             </Text>
             <DoctorRequestFields
               value={doctorForm}

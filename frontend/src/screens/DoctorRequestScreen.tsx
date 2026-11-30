@@ -176,7 +176,8 @@ export default function DoctorRequestScreen() {
               <Ionicons name="alert-circle-outline" size={24} color={colors.warning} />
               <Text style={styles.warningText}>
                 Si te aprueban, tu cuenta pasa a ser solo de médico: se cancelan tus citas como
-                paciente y dejás de ver tus tratamientos y tus tomas en la app.
+                paciente, se quitan tus tutores y dejás de ver tus tratamientos y tus tomas en la
+                app.
               </Text>
             </View>
             {request?.status === 'PENDING' ? (

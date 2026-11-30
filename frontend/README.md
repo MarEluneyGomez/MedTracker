@@ -43,7 +43,7 @@ El backend no deja registrarse como médico: un paciente pide serlo con su espec
 - **En el registro:** al elegir "Médico" aparece el formulario de matrícula. La app crea la cuenta como paciente, inicia sesión y envía el pedido. Si la cuenta se crea pero el pedido no se puede enviar, la persona entra igual y se le avisa que puede reenviarlo desde Perfil.
 - **Desde Perfil > "Quiero ser médico"** (solo pacientes).
 
-El formulario pide especialidad, tipo de matrícula (nacional o provincial), la provincia si es provincial (de una lista de 24 con buscador, sin tildes ni mayúsculas) y el número dos veces. Valida lo mismo que el backend antes de enviar y muestra un resumen para confirmar los datos. Un aviso explica que, si lo aprueban, la cuenta pasa a ser solo de médico: se cancelan sus citas como paciente y deja de ver sus tratamientos y tomas.
+El formulario pide especialidad, tipo de matrícula (nacional o provincial), la provincia si es provincial (de una lista de 24 con buscador, sin tildes ni mayúsculas) y el número dos veces. Valida lo mismo que el backend antes de enviar y muestra un resumen para confirmar los datos. Un aviso explica que, si lo aprueban, la cuenta pasa a ser solo de médico: se cancelan sus citas como paciente, se quitan sus tutores y deja de ver sus tratamientos y tomas.
 
 La pantalla muestra el estado del pedido, que viene en el perfil propio (`GET /users/{id}`): en revisión (se pueden corregir los datos, y el pedido se vuelve a revisar con los nuevos) o rechazado (muestra el motivo que dejó el operador, si dejó uno, y se puede corregir y reenviar). Cuando un pedido pasa a rechazado aparece un aviso en la pestaña Perfil y en el botón "Quiero ser médico", que se va al abrir la pantalla; el teléfono recuerda qué rechazo ya se vio.
 
