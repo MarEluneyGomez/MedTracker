@@ -9,6 +9,10 @@ export function isUpcoming(appointment: MedicalAppointment, now: Date): boolean 
   return appointment.status !== 'CANCELLED' && new Date(appointment.dateTime) >= now;
 }
 
+export function countAwaitingConfirmation(appointments: MedicalAppointment[], now: Date): number {
+  return appointments.filter((item) => item.status === 'PENDING' && isUpcoming(item, now)).length;
+}
+
 export function groupAppointments(
   appointments: MedicalAppointment[],
   now: Date,

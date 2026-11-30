@@ -4,7 +4,9 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import AppButton from '../components/AppButton';
+import EmptyState from '../components/EmptyState';
 import Screen from '../components/Screen';
+import { useAuth } from '../context/AuthContext';
 import { useFlashScrollIndicators } from '../hooks/useFlashScrollIndicators';
 import type { DoctorPatientsStackParamList } from '../navigation/types';
 import { ApiError } from '../services/api';
@@ -13,6 +15,7 @@ import { colors } from '../theme/colors';
 import type { UserSummary } from '../types/api';
 
 export default function DoctorPatientsScreen() {
+  const { user } = useAuth();
   const navigation = useNavigation<NativeStackNavigationProp<DoctorPatientsStackParamList>>();
   const [patients, setPatients] = useState<UserSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -22,7 +25,10 @@ export default function DoctorPatientsScreen() {
 
   async function load() {
     try {
-      const confirmed = await getConfirmedPatients(await getAppointments());
+      if (!user) {
+        return;
+      }
+      const confirmed = await getConfirmedPatients(await getAppointments(), user.id);
       setPatients([...confirmed].sort((a, b) => a.name.localeCompare(b.name)));
       setError(null);
     } catch (e) {
@@ -82,9 +88,10 @@ export default function DoctorPatientsScreen() {
         contentContainerStyle={styles.list}
         ListHeaderComponent={<Text style={styles.title}>Mis pacientes</Text>}
         ListEmptyComponent={
-          <Text style={styles.message}>
-            Todavía no tenés pacientes. Un paciente aparece acá cuando confirma una cita con vos.
-          </Text>
+          <EmptyState
+            icon="people-outline"
+            message="Todavía no tenés pacientes. Un paciente aparece acá cuando confirma una cita con vos."
+          />
         }
         renderItem={({ item }) => (
           <Pressable
@@ -114,6 +121,7 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   list: {
+    flexGrow: 1,
     gap: 12,
     paddingBottom: 24,
   },

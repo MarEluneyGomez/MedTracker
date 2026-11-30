@@ -16,7 +16,7 @@ Al abrir la app sin sesión se ve la pantalla de bienvenida, con las opciones de
 
 Las dos pantallas usan el backend real, así que necesitan el backend corriendo (ver [Conexión con el backend](#conexión-con-el-backend)).
 
-- **Registro** (`POST /users/register`): pide nombre, email, contraseña (con su repetición) y rol, y valida los datos antes de enviarlos. La contraseña sigue la misma regla que el backend: entre 8 y 72 caracteres, con al menos una letra y un número. El registro no devuelve token, así que después la app inicia sesión sola con los mismos datos.
+- **Registro** (`POST /users/register`): pide nombre, email, contraseña (con su repetición) y rol, y valida los datos antes de enviarlos. La contraseña sigue la misma regla que el backend: entre 8 y 72 caracteres, con al menos una letra y un número. El registro no devuelve token, así que después la app inicia sesión sola con los mismos datos. Quien elige "Médico" completa además su matrícula y la cuenta se crea como paciente con el pedido ya enviado (ver [Pedido para ser médico](#pedido-para-ser-médico)).
 - **Inicio de sesión** (`POST /auth/login`): el backend devuelve un token de acceso (JWT, 24 horas) y uno de renovación (48 horas sin uso), junto con el usuario. Después de 5 intentos fallidos con el mismo email, lo bloquea por 15 minutos.
 - **Cerrar sesión** (`POST /auth/logout`): además de borrar la sesión del dispositivo, anula el token de renovación en el servidor.
 
@@ -33,6 +33,21 @@ Los mensajes de error que se muestran son los que devuelve el backend (por ejemp
 Mientras la app corre en modo desarrollo, la pantalla de inicio de sesión muestra un botón de acceso rápido para cada uno. En la app compilada para publicar esos botones no aparecen (`__DEV__`).
 
 La sesión (usuario y tokens) se guarda cifrada en el dispositivo (`expo-secure-store`), así que se mantiene al cerrar y volver a abrir la app.
+
+**Eliminar la cuenta** (paciente y cuidador): desde Perfil, el enlace "Eliminar mi cuenta" (texto chico al pie, lejos de "Cerrar sesión", para que una persona mayor no lo toque sin querer ni lo confunda con salir de la app) abre una pantalla que explica qué se pierde y pide la contraseña actual, con una última confirmación (`POST /users/me/deactivate`). Es irreversible: el backend cancela las citas (también las pasadas), quita los vínculos con cuidadores, revoca todas las sesiones y no libera el email; los tratamientos, las tomas y el historial médico se conservan. Si sale bien, la app cierra la sesión local (borra los datos guardados y cancela las notificaciones) y vuelve a la bienvenida. Una contraseña incorrecta (403) o demasiados intentos (429) muestran el mensaje del backend sin cerrar la sesión. El médico no ve la opción: lo da de baja un operador, igual que el alta.
+
+## Pedido para ser médico
+
+El backend no deja registrarse como médico: un paciente pide serlo con su especialidad y matrícula (`PUT /users/me/doctor-request`) y un operador la verifica y aprueba o rechaza por SQL (ver [Alta de médicos](../README.md#alta-de-médicos)). Se puede pedir de dos maneras:
+
+- **En el registro:** al elegir "Médico" aparece el formulario de matrícula. La app crea la cuenta como paciente, inicia sesión y envía el pedido. Si la cuenta se crea pero el pedido no se puede enviar, la persona entra igual y se le avisa que puede reenviarlo desde Perfil.
+- **Desde Perfil > "Quiero ser médico"** (solo pacientes).
+
+El formulario pide especialidad, tipo de matrícula (nacional o provincial), la provincia si es provincial (de una lista de 24 con buscador, sin tildes ni mayúsculas) y el número dos veces. Valida lo mismo que el backend antes de enviar y muestra un resumen para confirmar los datos. Un aviso explica que, si lo aprueban, la cuenta pasa a ser solo de médico: se cancelan sus citas como paciente y deja de ver sus tratamientos y tomas.
+
+La pantalla muestra el estado del pedido, que viene en el perfil propio (`GET /users/{id}`): en revisión (se pueden corregir los datos, y el pedido se vuelve a revisar con los nuevos) o rechazado (se puede corregir y reenviar). Cuando un pedido pasa a rechazado aparece un aviso en la pestaña Perfil y en el botón "Quiero ser médico", que se va al abrir la pantalla; el teléfono recuerda qué rechazo ya se vio.
+
+**Cambio de rol:** la app vuelve a pedir el perfil al abrirse, al volver a primer plano y al entrar a la pantalla. Como el rol viaja en el token, si cambió renueva la sesión para obtener uno nuevo, y la app pasa sola a las pestañas de médico. En su Perfil, el médico aprobado ve su especialidad y su matrícula.
 
 ## Tratamientos
 
@@ -92,7 +107,8 @@ El cuidador (tutor) ve en la pestaña **Pacientes** a los pacientes vinculados c
 - **Historial:** para un cuidador `GET /doses` trae las tomas de todos sus pacientes, así que se filtran las del paciente elegido a través de sus tratamientos.
 - **Notificaciones:** se programan solo para el propio paciente; lo que hace un cuidador no programa recordatorios en su celular.
 - **Textos:** en tercera persona para el cuidador ("Tomó 1 de 3", "La tomó").
-- **Vincular un cuidador** desde la app queda pendiente: el backend pide el id del cuidador, y falta poder hacerlo por email.
+- **Quitar un vínculo:** lo puede hacer cualquiera de los dos (`DELETE /caregiver-links/{caregiverId}/{patientId}`), siempre con confirmación. El paciente, desde Perfil > "Mis tutores", ve a sus cuidadores (`GET /caregiver-links/patient/{id}`) con lo que pueden y no pueden ver, y puede quitar a cualquiera. El cuidador, desde su lista de pacientes, puede "Dejar de cuidar" a uno.
+- **Agregar un cuidador** desde la app queda pendiente: el backend pide el id del cuidador, y falta poder hacerlo por email.
 
 ## Citas
 
@@ -101,9 +117,11 @@ Cubre parte de CU-09 del lado del paciente. La pestaña Citas lista las citas pr
 - **Próximas:** no canceladas y con fecha futura, de la más cercana a la más lejana. Las que agendó el médico dicen "Esperando tu confirmación" y tienen el botón **Confirmar** (`PUT /medical-appointments/{id}/status?status=CONFIRMED`): hasta que el paciente confirma, el médico no puede ver su historial médico. Todas tienen **Cancelar cita** (`status=CANCELLED`), que pide confirmación porque una cita cancelada no se puede reabrir.
 - **Anteriores y canceladas:** de la más reciente a la más vieja, solo de lectura. Una pendiente que ya pasó dice "No se confirmó".
 
-El médico ve la misma pestaña con sus citas: el nombre del paciente aparece recién cuando el paciente confirma (antes, el backend no lo informa y se muestra "Paciente sin confirmar"), las pendientes dicen "Esperando que el paciente confirme" y solo puede cancelarlas, porque confirmar es del paciente.
+**Aviso de citas por confirmar:** la pestaña Citas del paciente muestra cuántas citas agendadas por el médico esperan su confirmación y todavía no pasaron. La cuenta se actualiza al abrir la app, al volver a primer plano y cada vez que la pantalla de Citas carga, confirma o cancela, así baja en el momento.
 
-Agendar una cita nueva queda pendiente: va a mostrar los turnos libres del médico, y para eso hace falta que el backend informe la disponibilidad.
+El médico ve la misma pestaña con sus citas, solo las que tiene como médico (las que sacó como paciente antes de que lo aprobaran no aparecen): el nombre del paciente aparece recién cuando el paciente confirma (antes, el backend no lo informa y se muestra "Paciente sin confirmar"), las pendientes dicen "Esperando que el paciente confirme" y solo puede cancelarlas, porque confirmar es del paciente.
+
+**Nueva cita** (solo el paciente): busca al médico por nombre, especialidad o número de matrícula (sin tildes ni mayúsculas; la matrícula, sin importar guiones ni espacios y solo si se escribió algún número; hasta 5 resultados y nada con el buscador vacío), ve la especialidad y la matrícula de cada uno si están aprobadas, y lo elige por su id, así dos médicos con el mismo nombre no se confunden; elige la fecha (de hoy en adelante) y la hora entre turnos de 30 minutos de 08:00 a 17:30 (si es hoy, solo los que no pasaron), y escribe el motivo (hasta 255 caracteres). Avisa que agendar le da al médico acceso al historial médico. La cita nace confirmada (`POST /medical-appointments/register`). Si el médico ya tiene otra cita a menos de 30 minutos, el backend responde 409 y se muestra su mensaje. El backend no informa los turnos libres, así que la app no puede ocultar los ocupados.
 
 ## Historial médico
 
@@ -121,7 +139,7 @@ Cubre RF-06 con notificaciones locales: el celular avisa cada toma a su hora ("R
 - **Cuándo se recalculan:** al iniciar sesión o abrir la app, cada vez que vuelve a primer plano, al volver a la lista de Tratamientos (después de crear, editar o borrar tratamientos y horarios) y después de marcar una toma. Cada recálculo cancela todas y programa la lista nueva, de a uno por vez para que no se mezclen.
 - **Al tocar una notificación** se abre Hoy, donde está la toma para marcarla.
 - **Botón "La tomé"** en la notificación: abre la app, confirma la toma de ese día (con la cola de acciones sin conexión si hace falta) y muestra Hoy con la toma marcada. Abre la app a propósito: así la persona ve la confirmación y se usa la sesión con su renovación habitual. No hay botón de "recordarme más tarde": si la toma sigue pendiente, el push de respaldo del backend vuelve a avisar a los 15 minutos.
-- **Al cerrar sesión** se cancelan todas: son datos de salud y no deben sonar en el celular de otra persona.
+- **Al cerrar sesión** se cancelan todas: son datos de salud y no deben sonar en el celular de otra persona. También se cancelan cuando la cuenta deja de ser de paciente (por ejemplo, al aprobarse como médico), porque las pantallas de médico no tienen tomas para marcar.
 - **Permiso:** se pide la primera vez que se programan. Si la persona lo niega, la app funciona igual, sin avisos. En Android las notificaciones van en el canal "Recordatorios de medicación" (`dose-reminders`), con importancia alta para que suenen y aparezcan arriba de la pantalla, y con un sonido propio (`assets/sounds/recordatorio.wav`, de [Mixkit](https://mixkit.co/free-sound-effects/notification/), con licencia de uso libre sin atribución, recortado a 3 segundos). Android no deja cambiar el sonido de un canal ya creado, por eso un sonido nuevo requiere otro id de canal.
 - **Ícono:** el de la app es una cápsula sobre el violeta de la app; el de las notificaciones es su silueta, que Android pinta de un solo color.
 - **Push de respaldo:** el backend manda un push ("Tenés una toma pendiente") si la toma sigue pendiente 15 minutos después. Para eso la app manda el token del dispositivo con `PUT /users/me/fcm-token` al entrar, al volver a primer plano y cuando Firebase lo cambia (`src/hooks/usePushTokenRegistration.ts`); el backend lo borra al cerrar sesión. Usa el token nativo de Firebase, así que por ahora funciona solo en Android. Los push llegan al mismo canal que las notificaciones locales (`defaultChannel` en `app.json`).
@@ -152,9 +170,10 @@ frontend/
 ├── assets/                 # Íconos de la app y de las notificaciones
 │   └── sounds/             # Sonido de las notificaciones (recordatorio.wav)
 ├── src/
-│   ├── screens/            # Pantallas (bienvenida, login, registro, hoy, tratamientos y su formulario, horarios y su formulario, historial, citas, historial médico y su formulario, pacientes del médico y del cuidador, pestañas de cada rol, perfil)
+│   ├── screens/            # Pantallas (bienvenida, login, registro, hoy, tratamientos y su formulario, horarios y su formulario, historial, citas y su formulario, historial médico y su formulario, pacientes del médico y del cuidador, cuidadores del paciente, pedido para ser médico, pestañas de cada rol, perfil y baja de la cuenta)
 │   ├── components/         # Componentes reutilizables
 │   │   ├── AppButton, Screen, TextField, Logo
+│   │   ├── EmptyState # Mensaje centrado con ícono cuando una lista está vacía
 │   │   ├── Chip, RoleSelector, ChipSelector, DaySelector # Selección entre opciones
 │   │   ├── DateField, TimeField # Campos de fecha y hora
 │   │   ├── MedicationPicker, DosagePicker, FrequencyPicker # Partes del formulario de tratamiento
@@ -162,9 +181,11 @@ frontend/
 │   │   ├── DoseCard # Una toma del día con su estado y acciones
 │   │   ├── DoseStatusLabel # Estado de una toma con ícono y texto (Hoy e Historial)
 │   │   ├── AppointmentCard # Una cita con el médico o el paciente, su estado y acciones
+│   │   ├── DoctorPicker # Buscador de médicos para agendar una cita, con su especialidad y matrícula
+│   │   ├── DoctorRequestFields, ProvincePicker # Formulario de matrícula y desplegable de provincias con buscador
 │   │   └── OfflineBanner # Aviso de que se muestran datos guardados (dentro de Screen)
-│   ├── navigation/         # RootNavigator, pestañas de cada rol, TreatmentsStack, ProfileStack, DoctorPatientsStack, CaregiverStack y las pestañas del paciente elegido (CaregiverPatientTabs), headerOptions y lista de pantallas (types.ts)
-│   ├── context/            # AuthContext (sesión) y ActivePatientContext (de qué paciente son los datos)
+│   ├── navigation/         # RootNavigator, pestañas de cada rol, TreatmentsStack, AppointmentsStack, ProfileStack, DoctorPatientsStack, CaregiverStack y las pestañas del paciente elegido (CaregiverPatientTabs), headerOptions y lista de pantallas (types.ts)
+│   ├── context/            # AuthContext (sesión), ActivePatientContext (de qué paciente son los datos), DoctorRequestNoticeContext (aviso de pedido de médico rechazado) y PendingAppointmentsContext (cantidad de citas por confirmar)
 │   ├── hooks/
 │   │   ├── useDoseNotificationsSync.ts # Recalcula las notificaciones al entrar y al volver a primer plano
 │   │   ├── useFlashScrollIndicators.ts # Muestra la barra de scroll al abrir una lista en iOS
@@ -173,7 +194,7 @@ frontend/
 │   │   └── usePushTokenRegistration.ts # Manda el token de push al backend al entrar, al volver a primer plano y si cambia
 │   ├── services/
 │   │   ├── api.ts          # Cliente HTTP: token en cada pedido, renovación de la sesión, copias sin conexión y errores (ApiError)
-│   │   ├── auth.ts         # Login, registro, renovación, cierre y guardado de la sesión
+│   │   ├── auth.ts         # Login, registro, renovación, cierre y guardado de la sesión, y baja de la cuenta
 │   │   ├── cache.ts        # Copias de las lecturas en el dispositivo (AsyncStorage)
 │   │   ├── connection.ts   # Si se están mostrando datos guardados y de cuándo
 │   │   ├── pendingDoseActions.ts # Acciones sobre tomas hechas sin conexión, en espera de mandarse
@@ -182,10 +203,12 @@ frontend/
 │   │   ├── notifications.ts # Permiso, canal de Android, botón "La tomé" y programar o cancelar notificaciones
 │   │   ├── doseNotifications.ts # Qué notificaciones programar según las tomas que vienen
 │   │   ├── pushToken.ts    # Token de push del dispositivo para el backend
-│   │   ├── appointments.ts # Citas: listar, confirmar y cancelar, médicos y pacientes con cita confirmada
-│   │   ├── caregiverLinks.ts # Pacientes vinculados a un cuidador
+│   │   ├── appointments.ts # Citas: listar, agendar, confirmar y cancelar, médicos y pacientes con cita confirmada
+│   │   ├── caregiverLinks.ts # Vínculos cuidador-paciente: listar de cada lado y quitar
 │   │   ├── medicalHistory.ts # Historial médico: ver y cargar registros
 │   │   ├── medications.ts  # Catálogo de medicamentos
+│   │   ├── users.ts        # Perfil propio, perfil reducido de otro usuario y pedido para ser médico
+│   │   ├── doctorRequestNotice.ts # Qué rechazo del pedido de médico ya se vio
 │   │   ├── reminders.ts    # Recordatorios y sincronización de horarios
 │   │   └── treatments.ts   # Tratamientos: alta, edición, completar y baja
 │   ├── types/              # Tipos de los DTOs del backend
@@ -196,6 +219,7 @@ frontend/
 │       ├── adherence.ts    # Período, porcentaje de adherencia (RN-05) y agrupación por día
 │       ├── appointments.ts # Citas próximas y anteriores
 │       ├── dates.ts        # Conversión y formato de fechas y horas, nombres de días y meses
+│       ├── doctorRequest.ts # Provincias, validación y formato de la matrícula
 │       ├── doseDetails.ts  # Medicamento y dosis de cada toma, a partir de su recordatorio
 │       ├── dosage.ts       # Formato y lectura de la dosis
 │       ├── frequency.ts    # Formato y lectura de la frecuencia

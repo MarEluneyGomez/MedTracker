@@ -1,5 +1,21 @@
 export type UserRole = 'PATIENT' | 'CAREGIVER' | 'DOCTOR';
 
+export type LicenseType = 'NATIONAL' | 'PROVINCIAL';
+
+export type DoctorRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export type DoctorLicense = {
+  specialty: string;
+  licenseType: LicenseType;
+  licenseNumber: string;
+  licenseProvince: string | null;
+};
+
+export type DoctorRequest = DoctorLicense & {
+  status: DoctorRequestStatus;
+  requestedAt: string;
+};
+
 export type User = {
   id: string;
   name: string;
@@ -8,6 +24,7 @@ export type User = {
   fcmToken: string | null;
   createdAt: string;
   updatedAt: string;
+  doctorRequest?: DoctorRequest | null;
 };
 
 export type Medication = {
@@ -85,6 +102,10 @@ export type MedicalAppointment = {
 export type Doctor = {
   id: string;
   name: string;
+  specialty: string | null;
+  licenseType: LicenseType | null;
+  licenseNumber: string | null;
+  licenseProvince: string | null;
 };
 
 export type UserSummary = {

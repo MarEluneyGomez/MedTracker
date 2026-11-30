@@ -1,10 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import AppointmentsScreen from '../screens/AppointmentsScreen';
 import HistoryScreen from '../screens/HistoryScreen';
+import AppointmentsStack from './AppointmentsStack';
 import ProfileStack from './ProfileStack';
 import TodayScreen from '../screens/TodayScreen';
 import { colors } from '../theme/colors';
+import {
+  DoctorRequestNoticeProvider,
+  useDoctorRequestNotice,
+} from '../context/DoctorRequestNoticeContext';
+import {
+  PendingAppointmentsProvider,
+  usePendingAppointments,
+} from '../context/PendingAppointmentsContext';
 import TreatmentsStack from './TreatmentsStack';
 import { useDoseNotificationsSync } from '../hooks/useDoseNotificationsSync';
 import { useOpenTodayOnNotificationTap } from '../hooks/useOpenTodayOnNotificationTap';
@@ -13,9 +21,21 @@ import { usePushTokenRegistration } from '../hooks/usePushTokenRegistration';
 const Tab = createBottomTabNavigator();
 
 export default function PatientTabs() {
+  return (
+    <DoctorRequestNoticeProvider>
+      <PendingAppointmentsProvider>
+        <PatientTabNavigator />
+      </PendingAppointmentsProvider>
+    </DoctorRequestNoticeProvider>
+  );
+}
+
+function PatientTabNavigator() {
   useDoseNotificationsSync();
   useOpenTodayOnNotificationTap();
   usePushTokenRegistration();
+  const { hasRejectionNotice } = useDoctorRequestNotice();
+  const { awaitingConfirmationCount } = usePendingAppointments();
   return (
     <Tab.Navigator
       screenOptions={{
@@ -59,9 +79,14 @@ export default function PatientTabs() {
 
       <Tab.Screen
         name="Appointments"
-        component={AppointmentsScreen}
+        component={AppointmentsStack}
         options={{
           title: 'Citas',
+          tabBarBadge: awaitingConfirmationCount > 0 ? awaitingConfirmationCount : undefined,
+          tabBarAccessibilityLabel:
+            awaitingConfirmationCount > 0
+              ? `Citas, ${awaitingConfirmationCount} por confirmar`
+              : undefined,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="calendar-outline" color={color} size={size} />
           ),
@@ -73,6 +98,8 @@ export default function PatientTabs() {
         component={ProfileStack}
         options={{
           title: 'Perfil',
+          tabBarBadge: hasRejectionNotice ? 1 : undefined,
+          tabBarAccessibilityLabel: hasRejectionNotice ? 'Perfil, tenés un aviso' : undefined,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="person-outline" color={color} size={size} />
           ),

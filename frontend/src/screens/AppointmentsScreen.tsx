@@ -1,11 +1,15 @@
-import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useState } from 'react';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, SectionList, StyleSheet, Text, View } from 'react-native';
 import AppButton from '../components/AppButton';
 import AppointmentCard from '../components/AppointmentCard';
+import EmptyState from '../components/EmptyState';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
+import { usePendingAppointments } from '../context/PendingAppointmentsContext';
 import { useFlashScrollIndicators } from '../hooks/useFlashScrollIndicators';
+import type { AppointmentsStackParamList } from '../navigation/types';
 import { ApiError } from '../services/api';
 import {
   cancelAppointment,
@@ -22,19 +26,27 @@ import { formatClockTime, formatLongDate, fromBackendDate } from '../utils/dates
 export default function AppointmentsScreen() {
   const { user } = useAuth();
   const isDoctor = user?.role === 'DOCTOR';
+  const navigation = useNavigation<NativeStackNavigationProp<AppointmentsStackParamList>>();
   const [appointments, setAppointments] = useState<MedicalAppointment[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const { reportAppointments } = usePendingAppointments();
   const listRef =
     useFlashScrollIndicators<SectionList<MedicalAppointment, AppointmentSection>>(!loading);
 
   async function load() {
     try {
-      const userAppointments = await getAppointments();
-      setNames(isDoctor ? await loadPatientNames(userAppointments) : await loadDoctorNames());
+      const allAppointments = await getAppointments();
+      const doctorId = isDoctor && user ? user.id : null;
+      const userAppointments = doctorId
+        ? allAppointments.filter((item) => item.doctorId === doctorId)
+        : allAppointments;
+      setNames(
+        doctorId ? await loadPatientNames(userAppointments, doctorId) : await loadDoctorNames(),
+      );
       setAppointments(userAppointments);
       setError(null);
     } catch (e) {
@@ -50,6 +62,12 @@ export default function AppointmentsScreen() {
       load();
     }, []),
   );
+
+  useEffect(() => {
+    if (!loading && !error) {
+      reportAppointments(appointments);
+    }
+  }, [appointments, loading, error, reportAppointments]);
 
   function handleRefresh() {
     setRefreshing(true);
@@ -132,8 +150,20 @@ export default function AppointmentsScreen() {
         refreshing={refreshing}
         onRefresh={handleRefresh}
         contentContainerStyle={styles.list}
-        ListHeaderComponent={<Text style={styles.title}>Mis citas</Text>}
-        ListEmptyComponent={<Text style={styles.message}>Todavía no tenés citas.</Text>}
+        ListHeaderComponent={
+          <View style={styles.header}>
+            <Text style={styles.title}>Mis citas</Text>
+            {isDoctor ? null : (
+              <AppButton
+                title="Nueva cita"
+                onPress={() => navigation.navigate('AppointmentForm')}
+              />
+            )}
+          </View>
+        }
+        ListEmptyComponent={
+          <EmptyState icon="calendar-outline" message="Todavía no tenés citas." />
+        }
         renderSectionHeader={({ section }) => (
           <Text style={styles.sectionTitle}>{section.title}</Text>
         )}
@@ -160,8 +190,9 @@ async function loadDoctorNames(): Promise<Record<string, string>> {
 
 async function loadPatientNames(
   appointments: MedicalAppointment[],
+  doctorId: string,
 ): Promise<Record<string, string>> {
-  const patients = await getConfirmedPatients(appointments);
+  const patients = await getConfirmedPatients(appointments, doctorId);
   return Object.fromEntries(patients.map((patient) => [patient.id, patient.name]));
 }
 
@@ -172,8 +203,12 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   list: {
+    flexGrow: 1,
     gap: 12,
     paddingBottom: 24,
+  },
+  header: {
+    gap: 16,
   },
   title: {
     marginTop: 16,

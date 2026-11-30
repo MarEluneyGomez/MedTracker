@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, type ScrollViewInstance } from 'react-native';
+import { Alert, Image, ScrollView, StyleSheet, Text, type ScrollViewInstance } from 'react-native';
 import AppButton from '../components/AppButton';
+import DoctorRequestFields from '../components/DoctorRequestFields';
 import Logo from '../components/Logo';
 import RoleSelector from '../components/RoleSelector';
 import Screen from '../components/Screen';
@@ -8,9 +9,17 @@ import TextField from '../components/TextField';
 import { useAuth } from '../context/AuthContext';
 import { useFlashScrollIndicators } from '../hooks/useFlashScrollIndicators';
 import { ApiError } from '../services/api';
+import { requestDoctor } from '../services/users';
 import { colors } from '../theme/colors';
 import { fieldError } from '../theme/typography';
-import type { UserRole } from '../types/api';
+import type { DoctorLicense, UserRole } from '../types/api';
+import {
+  EMPTY_DOCTOR_REQUEST_FORM,
+  describeLicense,
+  toDoctorLicense,
+  validateDoctorRequest,
+  type DoctorRequestErrors,
+} from '../utils/doctorRequest';
 
 type FieldErrors = {
   name?: string;
@@ -21,14 +30,16 @@ type FieldErrors = {
 };
 
 export default function RegisterScreen() {
-  const { signUp } = useAuth();
+  const { signUp, reloadUser } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [confirmEmail, setConfirmEmail] = useState(''); // nuevo
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState(''); // nuevo
   const [role, setRole] = useState<UserRole>('PATIENT');
+  const [doctorForm, setDoctorForm] = useState(EMPTY_DOCTOR_REQUEST_FORM);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [doctorErrors, setDoctorErrors] = useState<DoctorRequestErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const scrollRef = useFlashScrollIndicators<ScrollViewInstance>();
@@ -64,22 +75,60 @@ export default function RegisterScreen() {
     return errors;
   }
 
-  async function handleSubmit() {
+  function handleSubmit() {
     const errors = validate();
+    const licenseErrors = role === 'DOCTOR' ? validateDoctorRequest(doctorForm) : {};
     setFieldErrors(errors);
-    if (Object.keys(errors).length > 0) {
+    setDoctorErrors(licenseErrors);
+    if (Object.keys(errors).length > 0 || Object.keys(licenseErrors).length > 0) {
       return;
     }
 
+    if (role !== 'DOCTOR') {
+      createAccount(role, null);
+      return;
+    }
+    const license = toDoctorLicense(doctorForm);
+    Alert.alert(
+      '¿Los datos de tu matrícula son correctos?',
+      `Especialidad: ${license.specialty}\n${describeLicense(license)}`,
+      [
+        { text: 'Corregir', style: 'cancel' },
+        { text: 'Crear cuenta', onPress: () => createAccount('PATIENT', license) },
+      ],
+    );
+  }
+
+  async function createAccount(accountRole: UserRole, license: DoctorLicense | null) {
     setError(null);
     setLoading(true);
     try {
-      await signUp({ name, email, password, role });
+      await signUp({ name, email, password, role: accountRole });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Ocurrió un error inesperado.');
-    } finally {
       setLoading(false);
+      return;
     }
+    if (license) {
+      await sendDoctorRequest(license);
+    }
+  }
+
+  async function sendDoctorRequest(license: DoctorLicense) {
+    try {
+      await requestDoctor(license);
+    } catch {
+      Alert.alert(
+        'Tu cuenta se creó',
+        'Pero no pudimos enviar tu pedido de médico. Podés reenviarlo desde Perfil, en "Quiero ser médico".',
+      );
+      return;
+    }
+    await reloadUser().catch(() => undefined);
+    Alert.alert(
+      'Cuenta creada',
+      'Vas a usar la app como paciente hasta que verifiquemos tu matrícula. Podés ver cómo va tu pedido en Perfil, en "Quiero ser médico".',
+    );
   }
 
   return (
@@ -90,6 +139,7 @@ export default function RegisterScreen() {
         keyboardShouldPersistTaps="handled"
         persistentScrollbar
       >
+        <Image source={require('../../assets/icon.png')} style={styles.icon} />
         <Logo />
         <Text style={styles.title}>Crear cuenta</Text>
         <TextField label="Nombre" value={name} onChangeText={setName} error={fieldErrors.name} />
@@ -127,6 +177,20 @@ export default function RegisterScreen() {
           error={fieldErrors.confirmPassword}
         />
         <RoleSelector value={role} onChange={setRole} />
+        {role === 'DOCTOR' ? (
+          <>
+            <Text style={styles.hint}>
+              Tu cuenta se crea como paciente y tu matrícula queda en revisión. Cuando la
+              verifiquemos, pasa a ser solo de médico: las citas que hayas sacado como paciente se
+              cancelan y dejás de ver tus tratamientos.
+            </Text>
+            <DoctorRequestFields
+              value={doctorForm}
+              onChange={setDoctorForm}
+              errors={doctorErrors}
+            />
+          </>
+        ) : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <AppButton title="Crear cuenta" onPress={handleSubmit} loading={loading} />
       </ScrollView>
@@ -141,9 +205,18 @@ const styles = StyleSheet.create({
     gap: 16,
     paddingVertical: 24,
   },
+  icon: {
+    width: 72,
+    height: 72,
+    borderRadius: 18,
+  },
   title: {
     fontSize: 28,
     fontWeight: 'bold',
+    color: colors.text,
+  },
+  hint: {
+    fontSize: 16,
     color: colors.text,
   },
   error: fieldError,
