@@ -110,6 +110,8 @@ El tutor ve en la pestaña **Pacientes** a los pacientes vinculados con él (`GE
 - **Vincular a un tutor:** el vínculo nace de una solicitud del paciente que el tutor acepta (`/caregiver-requests`). Mientras está pendiente, el tutor no ve nada del paciente.
   - El paciente, desde Perfil > "Mis tutores" > **Agregar tutor**, escribe el email con el que el tutor creó su cuenta (`POST /caregiver-requests/caregiver-search`, que devuelve solo el nombre, nunca el email) y le envía la solicitud (`POST /caregiver-requests`). Si el email cambia, el resultado anterior desaparece, así no queda el nombre de otra persona con el botón de enviar.
   - En "Mis tutores" ve sus **Solicitudes enviadas** (`GET /caregiver-requests/outgoing`): las pendientes, que puede cancelar con confirmación (`DELETE /caregiver-requests/{caregiverId}`), y las rechazadas, que puede volver a enviar.
+  - El tutor ve las **Solicitudes nuevas** arriba de su lista de pacientes (`GET /caregiver-requests/incoming`) y las acepta (`PUT /caregiver-requests/{patientId}/accept`) o las rechaza con confirmación (`PUT /caregiver-requests/{patientId}/reject`). Al aceptar, el paciente pasa a su lista.
+  - **Aviso de solicitudes nuevas:** la pestaña Pacientes del tutor muestra cuántas hay. Se actualiza al abrir la app, al volver a primer plano y cada vez que la lista carga, acepta o rechaza.
   - El backend permite 10 búsquedas y 5 envíos cada 15 minutos por paciente; al pasarse, la app muestra su mensaje.
 - **Quitar un vínculo:** lo puede hacer cualquiera de los dos (`DELETE /caregiver-links/{caregiverId}/{patientId}`), siempre con confirmación. El paciente, desde Perfil > "Mis tutores", ve a sus tutores (`GET /caregiver-links/patient/{id}`) con lo que pueden y no pueden ver, y puede quitar a cualquiera. El tutor, desde su lista de pacientes, puede "Dejar de cuidar" a uno.
 
@@ -186,10 +188,10 @@ frontend/
 │   │   ├── AppointmentCard # Una cita con el médico o el paciente, su estado y acciones
 │   │   ├── DoctorPicker # Buscador de médicos para agendar una cita, con su especialidad y matrícula
 │   │   ├── DoctorRequestFields, ProvincePicker # Formulario de matrícula y desplegable de provincias con buscador
-│   │   ├── SentCaregiverRequestCard # Solicitud de tutor enviada por el paciente
+│   │   ├── SentCaregiverRequestCard, IncomingCaregiverRequestCard # Solicitud de tutor enviada por el paciente y recibida por el tutor
 │   │   └── OfflineBanner # Aviso de que se muestran datos guardados (dentro de Screen)
 │   ├── navigation/         # RootNavigator, pestañas de cada rol, TreatmentsStack, AppointmentsStack, ProfileStack, DoctorPatientsStack, CaregiverStack y las pestañas del paciente elegido (CaregiverPatientTabs), headerOptions y lista de pantallas (types.ts)
-│   ├── context/            # AuthContext (sesión), ActivePatientContext (de qué paciente son los datos), DoctorRequestNoticeContext (aviso de pedido de médico rechazado) y PendingAppointmentsContext (cantidad de citas por confirmar)
+│   ├── context/            # AuthContext (sesión), ActivePatientContext (de qué paciente son los datos), DoctorRequestNoticeContext (aviso de pedido de médico rechazado), PendingAppointmentsContext (cantidad de citas por confirmar) e IncomingCaregiverRequestsContext (cantidad de solicitudes de tutor recibidas)
 │   ├── hooks/
 │   │   ├── useDoseNotificationsSync.ts # Recalcula las notificaciones al entrar y al volver a primer plano
 │   │   ├── useFlashScrollIndicators.ts # Muestra la barra de scroll al abrir una lista en iOS
