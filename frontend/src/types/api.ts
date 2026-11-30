@@ -143,4 +143,7 @@ export type MedicalHistory = {
   diagnosis: string;
   notes: string | null;
   recordDate: string;
+  authorId?: string | null;
+  authorName?: string | null;
+  authorRole?: UserRole | null;
 };

@@ -130,7 +130,9 @@ El médico ve la misma pestaña con sus citas, solo las que tiene como médico (
 
 ## Historial médico
 
-Cubre RF-13 y CU-10. Desde Perfil, el paciente abre "Mi historial médico": los diagnósticos y observaciones que cargó su médico (`GET /medical-histories/patient/{id}`), del más reciente al más viejo, con la fecha. Es de solo lectura: el historial lo carga el médico, al que el backend le da acceso solo con una cita confirmada por el paciente. El botón aparece solo para pacientes.
+Cubre RF-13 y CU-10. Desde Perfil, el paciente abre "Mi historial médico": los diagnósticos y observaciones que cargó su médico (`GET /medical-histories/patient/{id}`), del más reciente al más viejo, con la fecha. Es de solo lectura: el historial lo carga el médico, al que el backend le da acceso solo con una cita confirmada por el paciente. El botón aparece solo para pacientes. El backend también deja que el paciente cargue entradas en su propio historial, pero la app no lo ofrece, para que el historial siga siendo lo que cargaron los médicos.
+
+Cada entrada dice quién la cargó (`authorName` y `authorRole`): "Cargado por" y el nombre del médico, "Cargado por vos" si la cargó quien la está viendo, o "Cargado por el paciente". Las entradas anteriores a que el backend guardara el autor vienen sin él y no muestran esa línea. Un médico ve también las entradas que cargaron otros médicos del paciente, con su nombre.
 
 El médico tiene la pestaña **Pacientes**: los pacientes con al menos una cita confirmada con él (no hay una relación "es mi paciente" aparte de las citas), en orden alfabético. Al tocar uno se abre su historial, con la misma pantalla, y el botón **Agregar registro** (`POST /medical-histories/register`): fecha (no futura), diagnóstico (obligatorio, hasta 255 caracteres) y observaciones (opcional, hasta 5000).
 

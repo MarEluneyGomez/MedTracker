@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useState } from 'react';
@@ -13,6 +14,19 @@ import { getMedicalHistory } from '../services/medicalHistory';
 import { colors } from '../theme/colors';
 import type { MedicalHistory } from '../types/api';
 import { formatDate } from '../utils/dates';
+
+function describeAuthor(record: MedicalHistory, userId: string | undefined): string | null {
+  if (!record.authorId) {
+    return null;
+  }
+  if (record.authorId === userId) {
+    return 'Cargado por vos';
+  }
+  if (record.authorRole === 'PATIENT') {
+    return 'Cargado por el paciente';
+  }
+  return `Cargado por ${record.authorName}`;
+}
 
 export default function MedicalHistoryScreen() {
   const { user } = useAuth();
@@ -110,13 +124,22 @@ export default function MedicalHistoryScreen() {
             }
           />
         }
-        renderItem={({ item }) => (
-          <View style={styles.card}>
-            <Text style={styles.date}>{formatDate(item.recordDate)}</Text>
-            <Text style={styles.diagnosis}>{item.diagnosis}</Text>
-            {item.notes ? <Text style={styles.notes}>{item.notes}</Text> : null}
-          </View>
-        )}
+        renderItem={({ item }) => {
+          const author = describeAuthor(item, user?.id);
+          return (
+            <View style={styles.card}>
+              <Text style={styles.date}>{formatDate(item.recordDate)}</Text>
+              <Text style={styles.diagnosis}>{item.diagnosis}</Text>
+              {item.notes ? <Text style={styles.notes}>{item.notes}</Text> : null}
+              {author ? (
+                <View style={styles.author}>
+                  <Ionicons name="person-outline" size={18} color={colors.textSecondary} />
+                  <Text style={styles.authorText}>{author}</Text>
+                </View>
+              ) : null}
+            </View>
+          );
+        }}
       />
     </Screen>
   );
@@ -166,5 +189,16 @@ const styles = StyleSheet.create({
   notes: {
     fontSize: 16,
     color: colors.text,
+  },
+  author: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 6,
+  },
+  authorText: {
+    flex: 1,
+    fontSize: 15,
+    color: colors.textSecondary,
   },
 });
