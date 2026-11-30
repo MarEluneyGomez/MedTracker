@@ -15,6 +15,8 @@ CREATE TABLE "user" (
     doctor_license_province VARCHAR(100),
     doctor_request_status VARCHAR(20),
     doctor_requested_at TIMESTAMP,
+    -- lo carga el operador al rechazar o revocar
+    doctor_request_rejection_reason VARCHAR(255),
     created_at TIMESTAMP NOT NULL DEFAULT now(),
     updated_at TIMESTAMP NOT NULL DEFAULT now(),
     deleted_at TIMESTAMP,
@@ -29,7 +31,13 @@ CREATE TABLE "user" (
     -- la provincia existe si y solo si la matricula es provincial
     CONSTRAINT user_doctor_license_province_check
         CHECK ((doctor_license_province IS NOT NULL)
-            = (doctor_license_type IS NOT DISTINCT FROM 'PROVINCIAL'))
+            = (doctor_license_type IS NOT DISTINCT FROM 'PROVINCIAL')),
+    -- solo un pedido rechazado tiene motivo, y no vacio. IS NOT DISTINCT FROM
+    -- tambien rechaza un motivo sin pedido (estado NULL)
+    CONSTRAINT user_doctor_rejection_reason_check
+        CHECK (doctor_request_rejection_reason IS NULL
+            OR (doctor_request_status IS NOT DISTINCT FROM 'REJECTED'
+                AND length(btrim(doctor_request_rejection_reason)) > 0))
 );
 
 -- Una matricula aprobada no puede repetirse entre usuarios activos.

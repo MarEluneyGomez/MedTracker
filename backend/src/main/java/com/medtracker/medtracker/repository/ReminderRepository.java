@@ -1,6 +1,7 @@
 package com.medtracker.medtracker.repository;
 
 import com.medtracker.medtracker.model.Reminder;
+import com.medtracker.medtracker.model.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -44,16 +45,18 @@ public interface ReminderRepository extends JpaRepository<Reminder, UUID> {
 
     // Recordatorios que pueden generar dosis en un día: activos, sin borrar y
     // con tratamiento vigente (no borrado, no completado y dentro de su rango
-    // de fechas) de un usuario vigente (sin baja). El filtro por días de la
+    // de fechas) de un usuario vigente (sin baja) con rol paciente (como
+    // parámetro porque user_role es un enum nativo). El filtro por días de la
     // semana se hace en el service porque days_of_week es un array de Postgres.
     @Query("""
             select r from Reminder r join fetch r.treatment t join t.user u
             where r.active = true and r.deletedAt is null
               and t.deletedAt is null and t.completed = false
-              and u.deletedAt is null
+              and u.deletedAt is null and u.role = :patient
               and t.startDate < :endOfDay
               and (t.endDate is null or t.endDate >= :startOfDay)
             """)
     List<Reminder> findEligibleForDay(@Param("startOfDay") LocalDateTime startOfDay,
-                                      @Param("endOfDay") LocalDateTime endOfDay);
+                                      @Param("endOfDay") LocalDateTime endOfDay,
+                                      @Param("patient") User.Role patient);
 }

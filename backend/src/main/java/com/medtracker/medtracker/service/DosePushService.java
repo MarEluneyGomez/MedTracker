@@ -124,8 +124,9 @@ public class DosePushService {
         LocalDateTime from = to.minusMinutes(catchUpMinutes);
         PageRequest page = PageRequest.of(0, BATCH_SIZE);
         List<Dose> candidates = allowedUserIds.isEmpty()
-                ? doseRepository.findPushCandidates(from, to, Dose.DoseStatus.PENDING, page)
-                : doseRepository.findPushCandidatesForUsers(from, to, Dose.DoseStatus.PENDING, allowedUserIds, page);
+                ? doseRepository.findPushCandidates(from, to, Dose.DoseStatus.PENDING, User.Role.PATIENT, page)
+                : doseRepository.findPushCandidatesForUsers(from, to, Dose.DoseStatus.PENDING, allowedUserIds,
+                        User.Role.PATIENT, page);
 
         int sent = 0;
         int invalidTokens = 0;
@@ -218,7 +219,7 @@ public class DosePushService {
     // Relee de la base la toma y toda su cadena (la transacción nueva trae
     // entidades frescas) y verifica que siga vigente: toma pendiente y sin
     // eliminar, recordatorio activo y sin eliminar, tratamiento sin eliminar y no
-    // completado, usuario sin baja y con token no vacío, y con vigencia del push todavía
+    // completado, usuario sin baja, paciente y con token no vacío, y con vigencia del push todavía
     // positiva. Si algo falla devuelve null y no reserva nada. Después, si la
     // toma no tiene notificación, inserta la del dueño.
     private Reservation reserve(UUID doseId) {
@@ -235,7 +236,7 @@ public class DosePushService {
             return null;
         }
         User owner = treatment.getUser();
-        if (owner == null || owner.getDeletedAt() != null) {
+        if (owner == null || owner.getDeletedAt() != null || owner.getRole() != User.Role.PATIENT) {
             return null;
         }
         String token = trimmed(owner.getFcmToken());

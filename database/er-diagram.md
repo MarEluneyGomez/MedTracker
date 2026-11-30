@@ -13,3 +13,7 @@ La imagen todavía no incluye `CAREGIVER_REQUEST` (solicitud de vínculo); hay q
 - **Atributos:** `status` (`PENDING`, `ACCEPTED`, `REJECTED`), `requested_at`, `responded_at` (opcional), `created_at`, `updated_at` y `deleted_at` (opcional).
 
 El detalle está en el [diccionario de datos](../README.md#tabla-caregiver_request).
+
+## Atributo pendiente de dibujar en el diagrama
+
+La imagen todavía no incluye el atributo opcional `doctor_request_rejection_reason` de `USER`: el motivo del rechazo o la revocación del pedido de médico, que solo tiene valor con el pedido `REJECTED`. Ver el [diccionario de datos](../README.md#tabla-user).

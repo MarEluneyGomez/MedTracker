@@ -920,6 +920,9 @@ class AuthorizationIntegrationTest {
         user.setDoctorLicenseNumber(licenseNumber);
         user.setDoctorRequestStatus(status);
         user.setDoctorRequestedAt(LocalDateTime.of(2026, 9, 15, 10, 30));
+        // La base solo admite motivo con REJECTED; acá se carga siempre para que
+        // el chequeo de privacidad tenga algo que buscar
+        user.setDoctorRequestRejectionReason("MOTIVO-PRIVADO");
     }
 
     private void verifyNoDoctorRequestSaved() {
@@ -927,10 +930,12 @@ class AuthorizationIntegrationTest {
                 .updateDoctorRequestIfPatient(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
-    // Una respuesta sobre usuarios no trae el objeto del pedido, ni su estado, ni su fecha
+    // Una respuesta sobre usuarios no trae el objeto del pedido, ni su estado, ni su
+    // fecha, ni el motivo del rechazo
     private static void assertNoRequestInternals(ResultActions result) throws Exception {
         for (String hidden : new String[] {"doctorRequest", "\"status\"", "requestedAt", "RequestStatus",
-                "RequestedAt", "PENDING", "APPROVED", "REJECTED", "2026-09-15"}) {
+                "RequestedAt", "PENDING", "APPROVED", "REJECTED", "2026-09-15",
+                "rejectionReason", "MOTIVO-PRIVADO"}) {
             result.andExpect(content().string(not(containsString(hidden))));
         }
     }
