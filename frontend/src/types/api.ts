@@ -14,6 +14,7 @@ export type DoctorLicense = {
 export type DoctorRequest = DoctorLicense & {
   status: DoctorRequestStatus;
   requestedAt: string;
+  rejectionReason?: string | null;
 };
 
 export type User = {

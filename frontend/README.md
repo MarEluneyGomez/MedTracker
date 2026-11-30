@@ -45,7 +45,7 @@ El backend no deja registrarse como médico: un paciente pide serlo con su espec
 
 El formulario pide especialidad, tipo de matrícula (nacional o provincial), la provincia si es provincial (de una lista de 24 con buscador, sin tildes ni mayúsculas) y el número dos veces. Valida lo mismo que el backend antes de enviar y muestra un resumen para confirmar los datos. Un aviso explica que, si lo aprueban, la cuenta pasa a ser solo de médico: se cancelan sus citas como paciente y deja de ver sus tratamientos y tomas.
 
-La pantalla muestra el estado del pedido, que viene en el perfil propio (`GET /users/{id}`): en revisión (se pueden corregir los datos, y el pedido se vuelve a revisar con los nuevos) o rechazado (se puede corregir y reenviar). Cuando un pedido pasa a rechazado aparece un aviso en la pestaña Perfil y en el botón "Quiero ser médico", que se va al abrir la pantalla; el teléfono recuerda qué rechazo ya se vio.
+La pantalla muestra el estado del pedido, que viene en el perfil propio (`GET /users/{id}`): en revisión (se pueden corregir los datos, y el pedido se vuelve a revisar con los nuevos) o rechazado (muestra el motivo que dejó el operador, si dejó uno, y se puede corregir y reenviar). Cuando un pedido pasa a rechazado aparece un aviso en la pestaña Perfil y en el botón "Quiero ser médico", que se va al abrir la pantalla; el teléfono recuerda qué rechazo ya se vio.
 
 **Cambio de rol:** la app vuelve a pedir el perfil al abrirse, al volver a primer plano y al entrar a la pantalla. Como el rol viaja en el token, si cambió renueva la sesión para obtener uno nuevo, y la app pasa sola a las pestañas de médico. En su Perfil, el médico aprobado ve su especialidad y su matrícula.
 
