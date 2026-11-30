@@ -152,9 +152,9 @@ CREATE TABLE notification (
     deleted_at TIMESTAMP
 );
 
--- Una notificacion como maximo por toma (dose_id NULL = sin toma asociada;
--- el unique comun admite varias filas con NULL).
-CREATE UNIQUE INDEX notification_dose_id_key ON notification (dose_id);
+-- Una notificacion como maximo por toma y destinatario (dose_id NULL = sin toma
+-- asociada; el unique comun admite varias filas con NULL).
+CREATE UNIQUE INDEX notification_dose_user_key ON notification (dose_id, user_id);
 
 -- Tabla de vinculo puro entre dos usuarios: no tiene identidad propia mas
 -- alla del par (caregiver_id, patient_id), asi que no lleva un "id"
