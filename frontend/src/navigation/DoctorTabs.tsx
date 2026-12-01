@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { usePushTokenRegistration } from '../hooks/usePushTokenRegistration';
 import AppointmentsScreen from '../screens/AppointmentsScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import { colors } from '../theme/colors';
@@ -8,6 +9,7 @@ import DoctorPatientsStack from './DoctorPatientsStack';
 const Tab = createBottomTabNavigator();
 
 export default function DoctorTabs() {
+  usePushTokenRegistration();
   return (
     <Tab.Navigator
       screenOptions={{

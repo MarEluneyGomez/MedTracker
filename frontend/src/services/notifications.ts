@@ -18,6 +18,16 @@ export type ScheduledReminder = {
   dose?: DoseReference;
 };
 
+export const DOCTOR_REQUEST_PUSH = 'DOCTOR_REQUEST';
+
+export function notificationDataOf(
+  response: Notifications.NotificationResponse,
+): Record<string, unknown> {
+  const { content, trigger } = response.notification.request;
+  const pushData = trigger && 'remoteMessage' in trigger ? trigger.remoteMessage?.data : undefined;
+  return { ...pushData, ...content.data };
+}
+
 export function configureNotifications() {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
