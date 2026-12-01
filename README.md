@@ -127,8 +127,8 @@ MedTracker/
 │   ├── operator-queries.sql    # SQL de operadores (alta de médicos)
 │   ├── migration-*.sql         # Cambios de esquema sobre una base ya creada
 │   ├── rollback-*.sql          # Reversión de cada migración
-│   ├── er-diagram.svg          # Diagrama de entidad-relación (exportado)
-│   ├── er-diagram.md           # Diagrama de entidad-relación (Mermaid vigente y SVG anterior, desactualizado)
+│   ├── er-diagram.md           # Diagrama de entidad-relación en notación de Chen
+│   ├── diagrama-er/            # Vista general y un diagrama por área (SVG editables con draw.io)
 │   └── .env.example            # Cadena de conexión para psql (copiar a .env.local)
 │
 ├── docs/
