@@ -128,7 +128,7 @@ MedTracker/
 │   ├── migration-*.sql         # Cambios de esquema sobre una base ya creada
 │   ├── rollback-*.sql          # Reversión de cada migración
 │   ├── er-diagram.svg          # Diagrama de entidad-relación (exportado)
-│   ├── er-diagram.md           # Diagrama de entidad-relación (embebe el SVG)
+│   ├── er-diagram.md           # Diagrama de entidad-relación (Mermaid vigente y SVG anterior, desactualizado)
 │   └── .env.example            # Cadena de conexión para psql (copiar a .env.local)
 │
 ├── docs/
@@ -1042,6 +1042,8 @@ UPDATE "user" SET email = lower(trim(email)) WHERE email <> lower(trim(email));
 ALTER TABLE treatment ADD COLUMN start_time TIME;
 ALTER TABLE treatment ADD COLUMN end_time TIME;
 ```
+
+La reversión está en `database/rollback-treatment-start-end-time.sql` y aborta si algún tratamiento tiene cargada `start_time` o `end_time`, porque revertir las perdería; primero se vuelve a la versión anterior de la aplicación y después se corre el rollback.
 
 **6. Recordatorios cada N días.** `reminder` suma `interval_days INTEGER` y `start_date DATE`, ambas **nullable y sin `DEFAULT`**: los recordatorios existentes quedan con las dos en `NULL` y se comportan igual que antes. Se agregan tres `CHECK` (`interval_days >= 1`; `interval_days` y `days_of_week` excluyentes; `start_date` existe si y solo si hay `interval_days`) y se reemplaza el índice único de RN-07 para que incluya `interval_days` y `start_date`. Todo va en una transacción, en `database/migration-reminder-interval-days.sql`; la reversión está en `database/rollback-reminder-interval-days.sql` y aborta si ya hay recordatorios con intervalo, porque revertir los perdería. La versión anterior de la aplicación sigue funcionando sobre la base migrada (Hibernate en `validate` ignora las columnas de más), así que se migra primero y se despliega después.
 
