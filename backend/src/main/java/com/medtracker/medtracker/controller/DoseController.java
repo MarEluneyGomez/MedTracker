@@ -39,7 +39,7 @@ public class DoseController {
         this.devToolsEnabled = devToolsEnabled;
     }
 
-    // Registrar una nueva dosis (normalmente la crea el backend al generar la notificación, RF-06)
+    // Registrar una nueva dosis (normalmente la crea el generador de dosis; la notificación viene después, RF-06)
     @PostMapping("/register")
     public ResponseEntity<DoseDTO> register(@AuthenticationPrincipal AuthenticatedUser principal,
                                             @Valid @RequestBody DoseCreateRequestDTO request) {

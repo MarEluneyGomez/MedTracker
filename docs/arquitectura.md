@@ -6,13 +6,15 @@ El backend sigue una arquitectura en capas (Controller → Service → Repositor
 
 ```mermaid
 flowchart LR
-    APP[App móvil<br/>React Native] -->|HTTPS / REST| CTRL[Controller]
+    APP[App móvil<br/>React Native] -->|REST - HTTPS objetivo| CTRL[Controller]
     CTRL --> SRV[Service]
     SRV --> REPO[Repository]
     REPO --> DB[(PostgreSQL - Neon)]
     SRV -->|push de respaldo| FCM[Firebase Cloud Messaging]
     FCM --> APP
 ```
+
+La comunicación entre la app y el backend debe usar HTTPS (RNF-03). Es un requisito objetivo, a cumplir en el despliegue: hoy el backend no configura TLS.
 
 - **Controller**: expone los endpoints REST y traduce entre DTOs y el dominio.
 - **Service**: contiene la lógica de negocio y las reglas descriptas en el README (RN-01 a RN-09).

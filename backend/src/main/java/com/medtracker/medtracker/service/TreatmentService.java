@@ -118,7 +118,7 @@ public class TreatmentService {
                 treatments.stream().map(Treatment::getId).toList());
     }
 
-    // Editar un tratamiento (CU-08): solo dosis, frecuencia y fechas; el
+    // Editar un tratamiento (CU-08): solo dosis, frecuencia, fechas y horas de inicio y fin; el
     // paciente y el medicamento no se cambian
     public Treatment update(AuthenticatedUser principal, UUID id, Treatment changes) {
         Treatment treatment = accessPolicy.requireTreatment(principal, id);

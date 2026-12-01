@@ -1,7 +1,7 @@
 package com.medtracker.medtracker.service;
 
-// Contrato de envío de notificaciones push. La implementación real (Firebase)
-// llega en D-2; mientras tanto se usa LogPushSender.
+// Contrato de envío de notificaciones push. Implementaciones: FcmPushSender
+// (Firebase) y LogPushSender (simulado), según medtracker.push.provider (fcm o log).
 //
 // Las implementaciones DEBEN:
 //  - Tener un tiempo límite de red y no bloquear indefinidamente: el job envía

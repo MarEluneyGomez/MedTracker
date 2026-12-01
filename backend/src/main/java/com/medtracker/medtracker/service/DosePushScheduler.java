@@ -7,9 +7,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 // A diferencia del auto-skip (encendido por defecto), este job está APAGADO por
-// defecto: sin medtracker.push.enabled=true el bean no existe. En D-1 el
-// cliente de envío es simulado, así que prenderlo por error crearía
-// notificaciones sin entregar nada.
+// defecto: sin medtracker.push.enabled=true el bean no existe. Con provider=log
+// (por defecto) prenderlo crea notificaciones sin entregar nada; con
+// provider=fcm envía push reales.
 @Slf4j
 @Component
 @ConditionalOnProperty(name = "medtracker.push.enabled", havingValue = "true")
