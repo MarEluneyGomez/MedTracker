@@ -9,7 +9,7 @@ import { getUserSummary } from '../services/users';
 const CAREGIVER_DOSE_REMINDER = 'DOSE_REMINDER_CAREGIVER';
 
 function patientIdFrom(response: Notifications.NotificationResponse): string | null {
-  const data = notificationDataOf(response);
+  const data = notificationDataOf(response.notification);
   if (data.type !== CAREGIVER_DOSE_REMINDER || typeof data.patientId !== 'string') {
     return null;
   }

@@ -8,6 +8,7 @@ import { notifyDoseChanged } from '../services/doseEvents';
 import {
   CONFIRM_ACTION,
   DOCTOR_REQUEST_PUSH,
+  isDoseNotification,
   notificationDataOf,
   type DoseReference,
 } from '../services/notifications';
@@ -23,11 +24,15 @@ export function useOpenTodayOnNotificationTap() {
       return;
     }
     Notifications.clearLastNotificationResponse();
-    if (notificationDataOf(response).type === DOCTOR_REQUEST_PUSH) {
+    const data = notificationDataOf(response.notification);
+    if (data.type === DOCTOR_REQUEST_PUSH) {
       navigation.navigate('Main', {
         screen: 'Profile',
         params: { screen: 'DoctorRequest', initial: false },
       });
+      return;
+    }
+    if (!isDoseNotification(data)) {
       return;
     }
     confirmIfAsked(response, userId)

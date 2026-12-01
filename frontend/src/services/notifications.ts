@@ -19,13 +19,18 @@ export type ScheduledReminder = {
 };
 
 export const DOCTOR_REQUEST_PUSH = 'DOCTOR_REQUEST';
+const DOSE_REMINDER_PUSH = 'DOSE_REMINDER';
 
 export function notificationDataOf(
-  response: Notifications.NotificationResponse,
+  notification: Notifications.Notification,
 ): Record<string, unknown> {
-  const { content, trigger } = response.notification.request;
+  const { content, trigger } = notification.request;
   const pushData = trigger && 'remoteMessage' in trigger ? trigger.remoteMessage?.data : undefined;
   return { ...pushData, ...content.data };
+}
+
+export function isDoseNotification(data: Record<string, unknown>): boolean {
+  return data.type === DOSE_REMINDER_PUSH || typeof data.reminderId === 'string';
 }
 
 export function configureNotifications() {
