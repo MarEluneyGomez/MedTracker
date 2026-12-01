@@ -58,7 +58,7 @@ Grupo 145.
 | Frontend / App móvil | React Native con Expo y TypeScript; se compila con EAS Build |
 | Backend / API | Spring Boot (Java) |
 | Base de datos | PostgreSQL (hosteado en Neon) |
-| Notificaciones push | Notificaciones locales en la app (primer aviso) y Firebase Cloud Messaging (FCM) desde el backend como respaldo (cliente real con `medtracker.push.provider=fcm`; por defecto `log`, simulado, y con el job apagado) |
+| Notificaciones push | Notificaciones locales en la app (primer aviso) y Firebase Cloud Messaging (FCM) desde el backend como respaldo, y para avisar la decisión sobre un pedido de médico (cliente real con `medtracker.push.provider=fcm`; por defecto `log`, simulado, y con los dos jobs apagados) |
 | Autenticación | JWT propio, manejado en el backend (Spring Boot) |
 | Control de versiones | Git / GitHub |
 | Gestión de dependencias backend | Maven |
@@ -523,12 +523,12 @@ El orden es: token y validaciones del DTO, usuario vigente, rol, límite de env�
 
 **2. Estados.** El pedido queda en `doctor_request_status` (`PENDING`, `APPROVED` o `REJECTED`) con su fecha en `doctor_requested_at`. Enviarlo lo deja `PENDING` con la fecha actual; reenviarlo mientras está `PENDING` pisa los datos y renueva la fecha; después de un `REJECTED`, un nuevo envío vuelve a `PENDING`.
 
-**3. Verificación y aprobación.** Un operador (Agustin o MarEluneyGomez) verifica en el registro público que la matrícula sea válida, que esté a nombre de la persona (comparando con el nombre de la cuenta) y que la especialidad coincida. Si los datos coinciden, aprueba. Si la matrícula, el nombre o la especialidad no coinciden o dejan dudas, puede escribir a la persona al email con el que se registró para pedir una aclaración antes de decidir (aprobar o rechazar); no es un paso obligatorio de cada aprobación. Si quien pide tiene tratamientos activos (columna `active_treatments_count` de la bandeja), hay que resolverlos o hablar con la persona antes de aprobar. Al rechazar o revocar, el operador puede dejar un motivo, que la persona ve en `doctorRequest.rejectionReason`. No hay endpoint ni rol de administrador para esto (mejora futura) y la aplicación no avisa al usuario. El SQL está en [`database/operator-queries.sql`](database/operator-queries.sql):
+**3. Verificación y aprobación.** Un operador (Agustin o MarEluneyGomez) verifica en el registro público que la matrícula sea válida, que esté a nombre de la persona (comparando con el nombre de la cuenta) y que la especialidad coincida. Si los datos coinciden, aprueba. Si la matrícula, el nombre o la especialidad no coinciden o dejan dudas, puede escribir a la persona al email con el que se registró para pedir una aclaración antes de decidir (aprobar o rechazar); no es un paso obligatorio de cada aprobación. Si quien pide tiene tratamientos activos (columna `active_treatments_count` de la bandeja), hay que resolverlos o hablar con la persona antes de aprobar. Al rechazar o revocar, el operador puede dejar un motivo, que la persona ve en `doctorRequest.rejectionReason`. No hay endpoint ni rol de administrador para esto (mejora futura). La decisión se puede avisar por push (ver [Aviso de la decisión sobre el pedido de médico](#aviso-de-la-decisión-sobre-el-pedido-de-médico); apagado por defecto). El SQL está en [`database/operator-queries.sql`](database/operator-queries.sql):
 
 - **a)** bandeja de pedidos pendientes, con la cantidad de otros usuarios vigentes (`same_license_count`) y de cuentas dadas de baja (`same_license_deleted_count`) que declararon la misma matrícula, los tratamientos activos de quien pide (`active_treatments_count`) y lo que aprobar le va a cancelar o dar de baja como paciente (`patient_appointments_count`, `caregiver_links_count` y `caregiver_requests_count`);
 - **b)** aprobar, en una transacción: cambia el rol a `DOCTOR` y el estado a `APPROVED`, cancela todas sus citas `PENDING` y `CONFIRMED` como paciente (también las pasadas, porque una `CONFIRMED` da acceso al historial) y da de baja sus solicitudes y vínculos de tutor como paciente. Las filas de esos tres cambios tienen que coincidir con los tres contadores de la bandeja (si no, `ROLLBACK` antes del `COMMIT`). Termina con una consulta de verificación que debe devolver 0 citas, 0 vínculos y 0 solicitudes activas como paciente;
 - **c)** rechazar: cambia el estado a `REJECTED` sin tocar el rol y guarda el motivo;
-- **d)** cargar la matrícula de médicos que ya existían;
+- **d)** cargar la matrícula de médicos que ya existían. No avisa por push: el mismo `UPDATE` completa `doctor_request_notified_status` y `doctor_request_notified_for` (los bloques b, c y e no necesitan tocarlas);
 - **e)** revocar una aprobación, en una transacción: vuelve el rol a `PATIENT`, deja el pedido `REJECTED` (con motivo o sin él), revoca los refresh tokens y cancela las citas `PENDING` y `CONFIRMED` donde figura como médico. No borra los historiales que ya cargó. La matrícula queda libre, porque el índice solo cubre los `APPROVED`;
 - **f)** consulta de solo lectura: médicos que todavía tienen citas `PENDING` o `CONFIRMED`, vínculos o solicitudes como paciente (ids y cantidades);
 - **g)** limpiar eso en un médico con pedido `APPROVED`, en una transacción, con la misma comparación de filas y la misma verificación que el bloque b.
@@ -539,7 +539,7 @@ Se ejecuta un bloque a la vez, reemplazando antes los valores entre `< >` (no ej
 
 **Qué cambia para el médico aprobado.** Cada usuario tiene un solo rol, así que deja de usar la aplicación como paciente. Al aprobar se cancelan sus citas `PENDING` y `CONFIRMED` como paciente y se dan de baja sus solicitudes y vínculos de tutor como paciente. Conserva el resto (tratamientos incluidos), pero el job de generación de dosis, la omisión automática y el push dejan de procesarlo: sus tomas `PENDING` quedan como están. Crear o editar un recordatorio, reabrir un tratamiento y `POST /doses/register` todavía pueden generar tomas para un médico; esas tomas no reciben push ni se omiten solas. Además, no se le pueden crear tratamientos, citas ni historial como paciente (400 de usuario con otro rol), tampoco puede buscar tutores ni enviarles solicitudes de vínculo (403), no puede dar de alta medicamentos (403) y no puede darse de baja con `POST /users/me/deactivate` (403; decisión de producto pendiente).
 
-**Cuándo se ve el rol nuevo.** El rol viaja dentro del JWT, y `POST /auth/refresh` lo vuelve a leer de la base. Con el token anterior a la aprobación, el único chequeo que decide con el rol del token es el alta de medicamentos (`MedicationService`), así que un médico recién aprobado todavía puede crear medicamentos hasta que lo renueve. El frontend renueva la sesión solo cuando recibe un 401: para ver el modo médico al instante hay que cerrar sesión y volver a entrar; si no, cambia cuando vence el access token (24 h por defecto) y la app lo renueva.
+**Cuándo se ve el rol nuevo.** El rol viaja dentro del JWT, y `POST /auth/refresh` lo vuelve a leer de la base. Con el token anterior a la aprobación, el único chequeo que decide con el rol del token es el alta de medicamentos (`MedicationService`), así que un médico recién aprobado todavía puede crear medicamentos hasta que lo renueve. El frontend renueva la sesión cuando recibe un 401 y también cuando detecta un cambio de rol al volver a leer el usuario (`AuthContext.reloadUser`, que corre al restaurar la sesión y al volver la app a primer plano): para ver el modo médico no hace falta cerrar sesión.
 
 **Alta manual (solo casos especiales).** Para un médico que no puede pasar por el pedido. Si ya tiene cuenta como paciente y nunca envió un pedido, se le cambia el rol:
 
@@ -582,7 +582,7 @@ Para auditar los médicos existentes: `SELECT id, name, email, created_at, docto
 
 - Hay un endpoint nuevo, `PUT /users/me/doctor-request`, y falta la pantalla "Quiero ser médico".
 - Antes de enviar, la pantalla debe avisar que ser médico implica dejar de usar la aplicación como paciente.
-- Tras la aprobación, el usuario tiene que cerrar sesión y volver a entrar para ver el modo médico al instante.
+- Tras la aprobación no hace falta cerrar sesión: la app renueva la sesión al detectar el cambio de rol (`AuthContext.reloadUser`).
 - El propio usuario trae `doctorRequest`, con `status`, `specialty`, `licenseType`, `licenseNumber`, `licenseProvince`, `requestedAt` y `rejectionReason` (el motivo cargado por el operador; `null` si el estado no es `REJECTED` o no se cargó ninguno).
 - Los listados de usuarios y de médicos y el perfil reducido traen cuatro campos nuevos; agregar campos no rompe al frontend actual.
 - Al aprobar a alguien como médico, sus solicitudes de vínculo pendientes se dan de baja: si el tutor intenta aceptar una que tenía en pantalla, recibe 404 y no 409.
@@ -593,7 +593,7 @@ Para auditar los médicos existentes: `SELECT id, name, email, created_at, docto
 **Limitaciones conocidas del alta de médicos.**
 
 - No hay administrador.
-- No hay aviso por push al aprobar o rechazar: la persona lo ve cuando la app vuelve a leer su usuario.
+- El aviso por push al aprobar, rechazar o revocar está apagado por defecto y exige un `fcm_token`; no queda en `GET /notifications`. Sin push, la persona lo ve cuando la app vuelve a leer su usuario.
 - Quien fue aprobado antes de que el bloque b cancelara y diera de baja puede conservar citas, solicitudes y vínculos como paciente. Se detecta con la consulta f de [`database/operator-queries.sql`](database/operator-queries.sql) y, si el pedido está `APPROVED`, se limpia con el bloque g.
 - Un alta a nombre de la persona (cita, vínculo o solicitud) simultánea con el bloque b, entre sus sentencias o alrededor del `COMMIT`, podría quedar activa. La verificación final solo ve lo ya guardado cuando se corre; conviene repasar después con la consulta f.
 - Las consultas de acceso no miran el rol de quien figura como paciente: una cita o un vínculo que quede activo sigue dando acceso a sus datos aunque ya sea médico.
@@ -603,7 +603,7 @@ Para auditar los médicos existentes: `SELECT id, name, email, created_at, docto
 - Una aprobación se revoca a mano (bloque e); la revocación no borra los historiales que el médico ya cargó.
 - El formato del número de matrícula está sin verificar.
 - El límite de envíos vive en memoria.
-- Un pedido `APPROVED` conserva en `doctor_requested_at` la fecha del pedido; no hay un campo con la fecha de aprobación.
+- Un pedido `APPROVED` conserva en `doctor_requested_at` la fecha del pedido; no hay un campo con la fecha de aprobación. `doctor_request_notified_for` tampoco lo es: copia la fecha del pedido avisado.
 - Qué hacer con la baja de un médico está pendiente de decisión.
 - Cualquier usuario autenticado ve el nombre, la especialidad y la matrícula de los médicos aprobados.
 - Los tests usan repositorios mockeados: las migraciones, el SQL de operadores, el `UPDATE` del pedido y los filtros por rol de las consultas están sin verificar contra una base real.
@@ -650,7 +650,7 @@ Un job (`DosePushScheduler`) envía un push al paciente dueño del tratamiento y
 | `medtracker.push.fcm.credentials-file` | `GOOGLE_APPLICATION_CREDENTIALS` | vacío | Ruta al archivo JSON de la cuenta de servicio. Solo con `provider=fcm`. |
 | `medtracker.push.fcm.connect-timeout-ms` | `MEDTRACKER_PUSH_FCM_CONNECT_TIMEOUT_MS` | `5000` | Tiempo límite de conexión a FCM, en ms. Entre 1 y 60000. |
 | `medtracker.push.fcm.read-timeout-ms` | `MEDTRACKER_PUSH_FCM_READ_TIMEOUT_MS` | `10000` | Tiempo límite de lectura de FCM, en ms. Entre 1 y 60000. |
-| `spring.task.scheduling.pool.size` | `SPRING_TASK_SCHEDULING_POOL_SIZE` | `2` | Hilos de los jobs programados. |
+| `spring.task.scheduling.pool.size` | `SPRING_TASK_SCHEDULING_POOL_SIZE` | `3` | Hilos de los jobs programados. |
 | `spring.task.scheduling.shutdown.await-termination-period` | `SPRING_TASK_SCHEDULING_SHUTDOWN_PERIOD` | `30s` | Espera máxima, al apagar la app, a que termine el envío en curso (`await-termination=true`). |
 
 > **PELIGRO: avisos reales.** Con `provider=fcm`, `enabled=true` y `allowed-user-ids` vacío se envían avisos REALES a todos los pacientes que tengan token y a los tutores vinculados que tengan token. Con `provider=log` y la lista vacía, las tomas se marcan como notificadas sin enviar nada. En pruebas, limitar siempre con `MEDTRACKER_PUSH_ALLOWED_USER_IDS`.
@@ -658,7 +658,7 @@ Un job (`DosePushScheduler`) envía un push al paciente dueño del tratamiento y
 - **Arranque:** con una demora negativa o no menor que `skip-after-minutes` (si no, el auto-skip omitiría la toma antes del push), una ventana menor que 1 o un UUID inválido en `allowed-user-ids`, la app no arranca, aunque el job esté apagado. Un `provider` distinto de `log` y `fcm` también deja la app sin arrancar (no existe ningún cliente de envío para ese valor).
 - **Cliente simulado (`provider=log`):** no se entrega nada al dispositivo. Si se enciende el job con este proveedor, se crean notificaciones sin que llegue ningún push.
 - **Cliente FCM (`provider=fcm`), credenciales:** solo por variable de entorno, nunca en el repositorio: `MEDTRACKER_PUSH_FCM_CREDENTIALS_JSON` (contenido del JSON, tiene prioridad) o `GOOGLE_APPLICATION_CREDENTIALS` (ruta al archivo). Si no hay ninguna, la app no arranca, aunque `enabled=false`. Si hay ambas, se usa el contenido y se avisa con un `warn`. Tiene que ser una cuenta de servicio y el archivo no puede pesar más de 64 KB. Los mensajes de error no incluyen rutas ni contenido. La cuenta de servicio solo necesita el rol "Administrador de la API de Firebase Cloud Messaging". No pasar el JSON por línea de comandos.
-- **Hilos de los jobs:** antes los jobs programados compartían un solo hilo, así que un envío lento retrasaba la omisión automática de tomas (RN-04). Ahora son 2 y, al apagar la app, se espera al envío en curso hasta 30 s.
+- **Hilos de los jobs:** antes los jobs programados compartían un solo hilo, así que un envío lento retrasaba la omisión automática de tomas (RN-04). Ahora son 3 y, al apagar la app, se espera al envío en curso hasta 30 s.
 - **Dos pasadas por ciclo:** primero se avisa a los pacientes y después a los tutores. Cada pasada procesa hasta 200, las más antiguas primero (tomas en la de pacientes, pares toma-tutor en la de tutores). Si falla la consulta de la pasada de tutores, se registra el error y se conservan los conteos de la de pacientes.
 - **Tope por ciclo:** el tope de 45 segundos es común a las dos pasadas y se chequea antes de cada envío: pasado ese tiempo no se empieza ninguno nuevo (el envío en curso termina, con sus propios timeouts). Si corta, deja un `warn` sin datos de usuarios; lo que quedó sin procesar se reintenta en el ciclo siguiente mientras la toma siga `PENDING` dentro de la ventana.
 - **Qué toma es elegible:** `PENDING`, vigente junto con su recordatorio (activo), su tratamiento (sin baja y no completado) y su paciente (sin baja y con rol `PATIENT`, tanto en la consulta como al releer); `scheduledAt` es anterior o igual a (ahora − demora) y posterior a (ahora − demora − ventana de recuperación), en la zona `medtracker.timezone`. Además, según el destinatario:
@@ -695,6 +695,40 @@ Un job (`DosePushScheduler`) envía un push al paciente dueño del tratamiento y
 - **Un solo token por usuario:** hay un único `fcm_token` por usuario. Si alguien tiene la sesión abierta en dos celulares y cierra sesión en uno, pierde el push hasta que el otro vuelva a mandar el token con `PUT /users/me/fcm-token`. Vale igual para pacientes y tutores.
 - **Cambio de contrato para el frontend:** hoy el token de push solo lo registra la pantalla del paciente, así que el tutor no recibe nada hasta que la app lo registre también para el rol `CAREGIVER` con `PUT /users/me/fcm-token`, pida el permiso de notificaciones, cree el canal de Android y, al tocar el aviso, navegue al paciente usando `data.patientId` (el `data.type` es `DOSE_REMINDER_CAREGIVER`). Hace falta una build nueva con EAS en el teléfono del tutor.
 - **Operación:** se enciende con `MEDTRACKER_PUSH_ENABLED=true`. Para corridas locales o pruebas contra la base compartida, dejarlo apagado o limitarlo con `MEDTRACKER_PUSH_ALLOWED_USER_IDS`. El job consulta la base en cada intervalo y puede impedir que Neon se suspenda por inactividad.
+
+#### Aviso de la decisión sobre el pedido de médico
+
+Un segundo job (`DoctorRequestPushScheduler`) avisa por push a la persona cuando su pedido de médico queda `APPROVED` o `REJECTED`. El operador decide por SQL, así que no hay gancho en la API: el job recorre `user`. **Está apagado por defecto** y es independiente de `medtracker.push.enabled`.
+
+| Propiedad | Variable de entorno | Por defecto | Qué hace |
+|---|---|---|---|
+| `medtracker.push.doctor-request.enabled` | `MEDTRACKER_PUSH_DOCTOR_REQUEST_ENABLED` | `false` | Con `true` se registra el job; sin la propiedad o con `false` no existe. |
+| `medtracker.push.doctor-request.interval` | `MEDTRACKER_PUSH_DOCTOR_REQUEST_INTERVAL` | `PT5M` | Intervalo entre ejecuciones, como duración ISO-8601. |
+
+Usa además `medtracker.push.provider`, las propiedades de FCM y `medtracker.push.allowed-user-ids` (vacío = todos).
+
+> **PELIGRO: avisos reales.** Con `provider=fcm`, el job encendido y `allowed-user-ids` vacío se envían avisos REALES. Con `provider=log` las decisiones quedan marcadas como avisadas sin entregar nada y no se reintentan al cambiar a `fcm`.
+
+- **Qué está pendiente:** el par (`doctor_request_status`, `doctor_requested_at`) distinto del par ya avisado (`doctor_request_notified_status`, `doctor_request_notified_for`). Así un reenvío vuelto a rechazar y una revocación se avisan sin que la API ni los bloques b, c y e toquen las marcas. El bloque d las completa para no avisar.
+- **A quién:** usuario no dado de baja, con `fcm_token` no vacío, y `APPROVED` con rol `DOCTOR` o `REJECTED` con rol `PATIENT` (se vuelve a verificar al reservar).
+- **Contenido:** título "Tu pedido de médico". Aprobado: "Fue aprobado. Abrí la app para ver el modo médico." Rechazado o revocado: "Hay una decisión sobre tu pedido. Abrí la app para ver el detalle." Datos `type=DOCTOR_REQUEST` y `status` (`APPROVED` o `REJECTED`). Nunca lleva el motivo, el nombre, el email ni la matrícula. TTL de 24 horas.
+- **Solo push:** no se guarda ninguna `notification`.
+- **Reserva y reintento:** se marcan las columnas con un `UPDATE` condicional, se envía fuera de la transacción y, si no se entrega, se restauran las marcas y se reintenta en el ciclo siguiente, sin límite. Con token inválido además se limpia el `fcm_token`.
+- **Topes:** hasta 200 usuarios por ciclo, los pedidos más viejos primero, y 45 segundos por ciclo.
+- **Limitaciones conocidas:**
+  - Quien no tiene token queda pendiente y recibe el aviso cuando lo registre, aunque haya pasado mucho tiempo.
+  - Si la app cae entre la reserva y el envío, o falla la restauración, ese aviso se pierde.
+  - Tras un timeout de lectura puede llegar un aviso duplicado.
+  - Los envíos fallidos vuelven al frente de la cola. Con fallas sostenidas del envío (timeouts de 5 s de conexión y 10 s de lectura), unos pocos envíos pueden agotar el tope de 45 s del ciclo y los siguientes no se intentan mientras dure la falla. El reintento sin límite es una decisión aceptada.
+  - El logout borra el `fcm_token` y solo la pantalla del paciente lo vuelve a registrar: una revocación posterior no llega a un médico que cerró sesión (el frontend debería registrar el token también como `DOCTOR`).
+  - La decisión puede cambiar entre la reserva y el envío: puede salir un aviso desactualizado, que el ciclo siguiente corrige.
+  - La reserva, la restauración y la limpieza del token esperan el `FOR UPDATE` de un operador que tenga una transacción abierta.
+  - Si la app se apaga entre la reserva y el envío, el aviso se pierde, y un ciclo puede superar la espera de apagado.
+  - Un `Error` en el envío restaura las marcas pero corta el ciclo (igual que el job de tomas).
+  - El job consulta la base en cada intervalo y puede impedir que Neon se suspenda por inactividad.
+  - Las decisiones tomadas entre la migración y el encendido se avisan al encender.
+  - Falta que el frontend trate `data.type=DOCTOR_REQUEST` al tocar el aviso.
+  - Las consultas nuevas no se probaron contra una base real.
 
 ---
 
@@ -774,6 +808,8 @@ Un job (`DosePushScheduler`) envía un push al paciente dueño del tratamiento y
 | doctor_request_status | VARCHAR(20) (nullable) | Estado del pedido: `PENDING` / `APPROVED` / `REJECTED` (restringido con `CHECK`) |
 | doctor_requested_at | TIMESTAMP (nullable) | Fecha del último envío del pedido (o de la carga manual de la matrícula). Con la especialidad, el tipo, el número y el estado se cargan todos juntos o ninguno (`CHECK`) |
 | doctor_request_rejection_reason | VARCHAR(255) (nullable) | Motivo del rechazo o la revocación, cargado por el operador. Solo puede tener valor, y no vacío, con el estado `REJECTED` (`CHECK`) |
+| doctor_request_notified_status | VARCHAR(20) (nullable) | Estado de la última decisión avisada por push (o marcada para no avisarla): `APPROVED` / `REJECTED` (restringido con `CHECK`) |
+| doctor_request_notified_for | TIMESTAMP (nullable) | `doctor_requested_at` de esa decisión avisada |
 | created_at | TIMESTAMP | Fecha de alta del registro |
 | updated_at | TIMESTAMP | Fecha de última modificación del registro |
 | deleted_at | TIMESTAMP (nullable) | Fecha de eliminación lógica (soft delete). NULL si el registro está activo |
@@ -1044,6 +1080,29 @@ DROP INDEX notification_dose_id_key;
 
 Orden de despliegue: **se migra primero y se despliega después**. La versión nueva sobre la base sin migrar arranca igual, pero falla al insertar la segunda notificación de una toma. Si la reserva del tutor entra primero (por ejemplo, paciente sin token o con error transitorio), el afectado puede ser el paciente, que queda sin aviso. Antes de desplegar, verificar que exista el índice `notification_dose_user_key`. La versión anterior funciona sobre la base migrada (Hibernate en `validate` no mira índices), pero si de una toma solo quedó la notificación del tutor, no avisaría al paciente. La reversión está en `database/rollback-notification-dose-user-unique.sql` y en este contexto reemplaza a `rollback-notification-dose-id.sql` (ese script viejo ya no sirve sobre una base migrada): vuelve al índice único sobre `dose_id` y conserva la columna. El script `rollback-notification-dose-user-unique.sql` **aborta** si alguna toma tiene notificaciones de más de un destinatario (no borra datos); en ese caso la salida es conservar el índice nuevo (la versión vieja de la aplicación funciona con él). Primero se vuelve a la versión anterior de la aplicación y después se corre el rollback.
 
+**14. Aviso de la decisión sobre el pedido de médico.** `user` suma `doctor_request_notified_status VARCHAR(20)` y `doctor_request_notified_for TIMESTAMP`, nullable; la primera solo admite `APPROVED` o `REJECTED` (`CHECK` `user_doctor_request_notified_status_check`). Es un cambio aditivo en una transacción que bloquea `user` (si no consigue el bloqueo en 5 segundos, falla sin cambiar nada) y no es idempotente, en `database/migration-doctor-request-notified.sql`. En la misma transacción marca como ya avisados todos los pedidos `APPROVED` y `REJECTED`, y aborta si alguno queda sin marcar.
+
+Orden de despliegue:
+
+1. Migrar (la entidad mapea las columnas y `ddl-auto=validate` las exige). Desde acá usar el bloque d nuevo.
+2. Desplegar con `medtracker.push.doctor-request.enabled=false`.
+3. Revisar los pendientes, que se van a avisar al encender:
+
+```sql
+SELECT doctor_request_status, count(*)
+  FROM "user"
+ WHERE deleted_at IS NULL
+   AND ((doctor_request_status = 'APPROVED' AND role = 'DOCTOR')
+     OR (doctor_request_status = 'REJECTED' AND role = 'PATIENT'))
+   AND (doctor_request_notified_status IS DISTINCT FROM doctor_request_status
+     OR doctor_request_notified_for IS DISTINCT FROM doctor_requested_at)
+ GROUP BY doctor_request_status;
+```
+
+4. Encender.
+
+La reversión está en `database/rollback-doctor-request-notified.sql`: primero se vuelve a la versión anterior de la aplicación y del bloque d, y después se corre. Se pierde qué decisiones se avisaron. Antes de correr `rollback-doctor-request.sql` conviene correr este, o las dos columnas quedan sin uso.
+
 ---
 
 ## Casos de uso
@@ -1217,6 +1276,7 @@ Orden de despliegue: **se migra primero y se despliega después**. La versión n
   - **2a.** Algún dato falta o no es válido → el sistema informa los campos inválidos y no guarda el pedido.
   - **2b.** Demasiados envíos seguidos → el sistema bloquea nuevos envíos durante 15 minutos.
   - **4a.** El operador no puede verificar la matrícula → rechaza el pedido (`REJECTED`) indicando el motivo; el usuario sigue siendo paciente, ve el motivo y puede volver a enviarlo.
+  - **4b.** Con el aviso encendido y un token registrado, el sistema avisa por push la aprobación, el rechazo o la revocación, sin el motivo.
 - **Postcondición:** El usuario queda como médico aprobado, con su especialidad y matrícula visibles en el listado de médicos.
 
 ---

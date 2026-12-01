@@ -2,6 +2,7 @@ package com.medtracker.medtracker.repository;
 
 import com.medtracker.medtracker.model.User;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -111,4 +112,82 @@ public interface UserRepository extends JpaRepository<User, UUID> {
                                      @Param("status") User.DoctorRequestStatus status,
                                      @Param("now") LocalDateTime now,
                                      @Param("patient") User.Role patient);
+
+    // Usuarios con una decisión sobre su pedido de médico todavía sin avisar:
+    // vigentes, con fcmToken, aprobados con rol médico o rechazados con rol
+    // paciente, y con el par (estado, fecha del pedido) distinto del ya avisado
+    // ("is distinct from" compara también los null). Los pedidos más viejos
+    // primero. Son dos consultas porque no se pasa una colección vacía como
+    // parámetro: esta es para todos.
+    @Query("""
+            select u from User u
+            where u.deletedAt is null
+              and u.fcmToken is not null and length(trim(u.fcmToken)) > 0
+              and ((u.doctorRequestStatus = :approved and u.role = :doctor)
+                or (u.doctorRequestStatus = :rejected and u.role = :patient))
+              and (u.doctorRequestNotifiedStatus is distinct from u.doctorRequestStatus
+                or u.doctorRequestNotifiedFor is distinct from u.doctorRequestedAt)
+            order by u.doctorRequestedAt asc, u.id asc
+            """)
+    List<User> findDoctorRequestPushCandidates(@Param("approved") User.DoctorRequestStatus approved,
+                                               @Param("rejected") User.DoctorRequestStatus rejected,
+                                               @Param("doctor") User.Role doctor,
+                                               @Param("patient") User.Role patient,
+                                               Pageable pageable);
+
+    // Igual que findDoctorRequestPushCandidates, limitada a los usuarios
+    // indicados (no vacíos)
+    @Query("""
+            select u from User u
+            where u.deletedAt is null
+              and u.fcmToken is not null and length(trim(u.fcmToken)) > 0
+              and ((u.doctorRequestStatus = :approved and u.role = :doctor)
+                or (u.doctorRequestStatus = :rejected and u.role = :patient))
+              and (u.doctorRequestNotifiedStatus is distinct from u.doctorRequestStatus
+                or u.doctorRequestNotifiedFor is distinct from u.doctorRequestedAt)
+              and u.id in :userIds
+            order by u.doctorRequestedAt asc, u.id asc
+            """)
+    List<User> findDoctorRequestPushCandidatesForUsers(@Param("approved") User.DoctorRequestStatus approved,
+                                                       @Param("rejected") User.DoctorRequestStatus rejected,
+                                                       @Param("doctor") User.Role doctor,
+                                                       @Param("patient") User.Role patient,
+                                                       @Param("userIds") Collection<UUID> userIds,
+                                                       Pageable pageable);
+
+    // Reserva el aviso: marca el par como avisado solo si el usuario sigue
+    // vigente, con ese rol, estado y fecha de pedido, y las marcas son todavía
+    // las leídas. No toca updatedAt: las marcas son internas del aviso.
+    // Devuelve las filas afectadas (0 = algo cambió, no se envía).
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update User u set u.doctorRequestNotifiedStatus = :status, u.doctorRequestNotifiedFor = :requestedAt
+            where u.id = :id and u.deletedAt is null and u.role = :role
+              and u.doctorRequestStatus = :status and u.doctorRequestedAt = :requestedAt
+              and u.doctorRequestNotifiedStatus is not distinct from :previousStatus
+              and u.doctorRequestNotifiedFor is not distinct from :previousFor
+            """)
+    int claimDoctorRequestPush(@Param("id") UUID id,
+                               @Param("role") User.Role role,
+                               @Param("status") User.DoctorRequestStatus status,
+                               @Param("requestedAt") LocalDateTime requestedAt,
+                               @Param("previousStatus") User.DoctorRequestStatus previousStatus,
+                               @Param("previousFor") LocalDateTime previousFor);
+
+    // Libera una reserva sin entrega: vuelve a las marcas anteriores solo si
+    // siguen siendo las que puso la reserva. Devuelve las filas afectadas.
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update User u set u.doctorRequestNotifiedStatus = :previousStatus,
+                u.doctorRequestNotifiedFor = :previousFor
+            where u.id = :id and u.doctorRequestNotifiedStatus = :status
+              and u.doctorRequestNotifiedFor = :requestedAt
+            """)
+    int restoreDoctorRequestPush(@Param("id") UUID id,
+                                 @Param("status") User.DoctorRequestStatus status,
+                                 @Param("requestedAt") LocalDateTime requestedAt,
+                                 @Param("previousStatus") User.DoctorRequestStatus previousStatus,
+                                 @Param("previousFor") LocalDateTime previousFor);
 }

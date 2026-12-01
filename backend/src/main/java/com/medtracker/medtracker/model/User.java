@@ -74,6 +74,16 @@ public class User {
     @Column(name = "doctor_request_rejection_reason", length = 255)
     private String doctorRequestRejectionReason;
 
+    // Par (estado, fecha del pedido) del último aviso push de la decisión. Solo
+    // los escriben los UPDATE del aviso (y el SQL de operadores): con
+    // insertable y updatable en false, guardar la entidad nunca los pisa
+    @Enumerated(EnumType.STRING)
+    @Column(name = "doctor_request_notified_status", length = 20, insertable = false, updatable = false)
+    private DoctorRequestStatus doctorRequestNotifiedStatus;
+
+    @Column(name = "doctor_request_notified_for", insertable = false, updatable = false)
+    private LocalDateTime doctorRequestNotifiedFor;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

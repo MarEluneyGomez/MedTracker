@@ -17,6 +17,9 @@ CREATE TABLE "user" (
     doctor_requested_at TIMESTAMP,
     -- lo carga el operador al rechazar o revocar
     doctor_request_rejection_reason VARCHAR(255),
+    -- par (estado, fecha del pedido) del ultimo aviso push de la decision
+    doctor_request_notified_status VARCHAR(20),
+    doctor_request_notified_for TIMESTAMP,
     created_at TIMESTAMP NOT NULL DEFAULT now(),
     updated_at TIMESTAMP NOT NULL DEFAULT now(),
     deleted_at TIMESTAMP,
@@ -24,6 +27,8 @@ CREATE TABLE "user" (
         CHECK (doctor_license_type IN ('NATIONAL', 'PROVINCIAL')),
     CONSTRAINT user_doctor_request_status_check
         CHECK (doctor_request_status IN ('PENDING', 'APPROVED', 'REJECTED')),
+    CONSTRAINT user_doctor_request_notified_status_check
+        CHECK (doctor_request_notified_status IN ('APPROVED', 'REJECTED')),
     -- un pedido se carga completo o no se carga (la provincia va aparte)
     CONSTRAINT user_doctor_request_complete_check
         CHECK (num_nonnulls(doctor_specialty, doctor_license_type, doctor_license_number,
