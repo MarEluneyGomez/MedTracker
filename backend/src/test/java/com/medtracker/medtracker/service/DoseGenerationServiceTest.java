@@ -26,6 +26,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -659,6 +660,65 @@ class DoseGenerationServiceTest {
         service.rescheduleTodayPending(r);
 
         assertThat(pending.getScheduledAt()).isEqualTo(WEDNESDAY.atTime(7, 0));
+        verify(doseRepository).save(pending);
+    }
+
+    // Toma PENDING de hoy a las 08:00. lenient: si el patrón excluye hoy, ni se consulta
+    private Dose pendingTodayAtEight(Reminder r) {
+        Dose pending = Dose.builder().reminder(r).scheduledAt(WEDNESDAY.atTime(8, 0)).build();
+        lenient().when(doseRepository.findByReminderAndStatusInPeriod(r.getId(), Dose.DoseStatus.PENDING,
+                WEDNESDAY.atStartOfDay(), WEDNESDAY.plusDays(1).atStartOfDay())).thenReturn(List.of(pending));
+        return pending;
+    }
+
+    @Test
+    void rescheduleKeepsThePendingDoseWhenDaysOfWeekExcludeToday() {
+        Reminder r = reminder(LocalTime.of(9, 30), new String[]{"MON", "FRI"});
+        Dose pending = pendingTodayAtEight(r);
+
+        service.rescheduleTodayPending(r);
+
+        assertThat(pending.getScheduledAt()).isEqualTo(WEDNESDAY.atTime(8, 0));
+        verify(doseRepository, never()).save(any());
+    }
+
+    @Test
+    void rescheduleKeepsThePendingDoseWhenTheIntervalExcludesToday() {
+        Reminder betweenOccurrences = everyNDays(ongoing(), 2, WEDNESDAY.minusDays(1));
+        betweenOccurrences.setTime(LocalTime.of(9, 30));
+        Reminder futureAnchor = everyNDays(ongoing(), 2, WEDNESDAY.plusDays(2));
+        futureAnchor.setTime(LocalTime.of(9, 30));
+        Dose first = pendingTodayAtEight(betweenOccurrences);
+        Dose second = pendingTodayAtEight(futureAnchor);
+
+        service.rescheduleTodayPending(betweenOccurrences);
+        service.rescheduleTodayPending(futureAnchor);
+
+        assertThat(first.getScheduledAt()).isEqualTo(WEDNESDAY.atTime(8, 0));
+        assertThat(second.getScheduledAt()).isEqualTo(WEDNESDAY.atTime(8, 0));
+        verify(doseRepository, never()).save(any());
+    }
+
+    @Test
+    void rescheduleMovesThePendingDoseWhenDaysOfWeekIncludeToday() {
+        Reminder r = reminder(LocalTime.of(9, 30), new String[]{"MON", "WED"});
+        Dose pending = pendingTodayAtEight(r);
+
+        service.rescheduleTodayPending(r);
+
+        assertThat(pending.getScheduledAt()).isEqualTo(WEDNESDAY.atTime(9, 30));
+        verify(doseRepository).save(pending);
+    }
+
+    @Test
+    void rescheduleMovesThePendingDoseWhenTheIntervalIncludesToday() {
+        Reminder r = everyNDays(ongoing(), 2, WEDNESDAY.minusDays(2));
+        r.setTime(LocalTime.of(9, 30));
+        Dose pending = pendingTodayAtEight(r);
+
+        service.rescheduleTodayPending(r);
+
+        assertThat(pending.getScheduledAt()).isEqualTo(WEDNESDAY.atTime(9, 30));
         verify(doseRepository).save(pending);
     }
 }

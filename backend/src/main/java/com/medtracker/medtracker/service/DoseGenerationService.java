@@ -82,13 +82,18 @@ public class DoseGenerationService {
 
     // Al editar un recordatorio, la dosis PENDING de hoy pasa al nuevo horario.
     // Las CONFIRMED o SKIPPED quedan intactas como historial. Si el nuevo
-    // horario de hoy ya pasó, la dosis no se mueve: sigue PENDING en el anterior.
+    // horario de hoy ya pasó o el nuevo patrón (días o intervalo) no incluye
+    // hoy, la dosis no se mueve: sigue PENDING en el anterior.
     @Transactional
     public void rescheduleTodayPending(Reminder reminder) {
         LocalDateTime now = LocalDateTime.now(clock);
         LocalDate day = now.toLocalDate();
         LocalDateTime newScheduledAt = day.atTime(reminder.getTime());
         if (isPastToday(day, newScheduledAt, now)) {
+            return;
+        }
+        String dayCode = day.getDayOfWeek().name().substring(0, 3);
+        if (!appliesOn(reminder, day, dayCode)) {
             return;
         }
         List<Dose> pending = doseRepository.findByReminderAndStatusInPeriod(reminder.getId(),
