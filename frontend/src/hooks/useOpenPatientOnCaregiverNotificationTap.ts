@@ -3,14 +3,13 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Notifications from 'expo-notifications';
 import { useEffect } from 'react';
 import type { CaregiverStackParamList } from '../navigation/types';
+import { notificationDataOf } from '../services/notifications';
 import { getUserSummary } from '../services/users';
 
 const CAREGIVER_DOSE_REMINDER = 'DOSE_REMINDER_CAREGIVER';
 
 function patientIdFrom(response: Notifications.NotificationResponse): string | null {
-  const { content, trigger } = response.notification.request;
-  const pushData = trigger && 'remoteMessage' in trigger ? trigger.remoteMessage?.data : undefined;
-  const data: Record<string, unknown> = { ...pushData, ...content.data };
+  const data = notificationDataOf(response.notification);
   if (data.type !== CAREGIVER_DOSE_REMINDER || typeof data.patientId !== 'string') {
     return null;
   }

@@ -1,3 +1,4 @@
+import * as Notifications from 'expo-notifications';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Alert, AppState } from 'react-native';
 import {
@@ -10,6 +11,7 @@ import {
 import { clearCache } from '../services/cache';
 import { clearPendingDoseActions } from '../services/pendingDoseActions';
 import { cancelDoseNotifications } from '../services/doseNotifications';
+import { DOCTOR_REQUEST_PUSH, notificationDataOf } from '../services/notifications';
 import { markOnline } from '../services/connection';
 import {
   clearSession,
@@ -113,6 +115,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
+        reloadUser().catch(() => undefined);
+      }
+    });
+    return () => subscription.remove();
+  }, [reloadUser]);
+
+  useEffect(() => {
+    const subscription = Notifications.addNotificationReceivedListener((notification) => {
+      if (notificationDataOf(notification).type === DOCTOR_REQUEST_PUSH) {
         reloadUser().catch(() => undefined);
       }
     });

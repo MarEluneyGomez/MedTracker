@@ -5,7 +5,13 @@ import { useAuth } from '../context/AuthContext';
 import { syncDoseNotifications } from '../services/doseNotifications';
 import { confirmDoseFromNotification } from '../services/doses';
 import { notifyDoseChanged } from '../services/doseEvents';
-import { CONFIRM_ACTION, type DoseReference } from '../services/notifications';
+import {
+  CONFIRM_ACTION,
+  DOCTOR_REQUEST_PUSH,
+  isDoseNotification,
+  notificationDataOf,
+  type DoseReference,
+} from '../services/notifications';
 
 export function useOpenTodayOnNotificationTap() {
   const navigation = useNavigation<NavigationProp<ParamListBase>>();
@@ -18,6 +24,17 @@ export function useOpenTodayOnNotificationTap() {
       return;
     }
     Notifications.clearLastNotificationResponse();
+    const data = notificationDataOf(response.notification);
+    if (data.type === DOCTOR_REQUEST_PUSH) {
+      navigation.navigate('Main', {
+        screen: 'Profile',
+        params: { screen: 'DoctorRequest', initial: false },
+      });
+      return;
+    }
+    if (!isDoseNotification(data)) {
+      return;
+    }
     confirmIfAsked(response, userId)
       .catch(() => undefined)
       .finally(() => navigation.navigate('Main', { screen: 'Today' }));

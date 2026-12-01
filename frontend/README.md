@@ -4,7 +4,7 @@ App móvil del sistema de seguimiento de medicación, construida con **React Nat
 
 ## Estado actual
 
-Base de la app armada (Expo SDK 58): cliente de API, sesión de usuario, navegación según el rol, las pantallas de inicio de sesión y registro, la gestión de tratamientos y horarios del paciente, la pantalla "Hoy" con las tomas del día, el historial con la adherencia, las citas médicas y el historial médico del paciente. El resto de las pantallas de cada sección son provisorias. Ver [`/docs/arquitectura.md`](../docs/arquitectura.md) para la justificación de por qué se eligió React Native (RNF-01: una misma base de código para Android e iOS).
+App armada con Expo SDK 58: cliente de API con sesión renovable, navegación según el rol, notificaciones locales y push, y las pantallas de los tres roles. El paciente tiene "Hoy" con las tomas del día, tratamientos y horarios, el historial con la adherencia, citas, historial médico, tutores y el pedido para ser médico; el tutor, sus pacientes y las solicitudes de vínculo; el médico, sus citas, sus pacientes y el historial médico de cada uno. Ver [`/docs/arquitectura.md`](../docs/arquitectura.md) para la justificación de por qué se eligió React Native (RNF-01: una misma base de código para Android e iOS).
 
 Al abrir la app sin sesión se ve la pantalla de bienvenida, con las opciones de iniciar sesión (CU-02) o crear una cuenta (CU-01). Al iniciar sesión se ven las pestañas que corresponden al rol:
 
@@ -47,7 +47,9 @@ El formulario pide especialidad, tipo de matrícula (nacional o provincial), la 
 
 La pantalla muestra el estado del pedido, que viene en el perfil propio (`GET /users/{id}`): en revisión (se pueden corregir los datos, y el pedido se vuelve a revisar con los nuevos) o rechazado (muestra el motivo que dejó el operador, si dejó uno, y se puede corregir y reenviar). Cuando un pedido pasa a rechazado aparece un aviso en la pestaña Perfil y en el botón "Quiero ser médico", que se va al abrir la pantalla; el teléfono recuerda qué rechazo ya se vio.
 
-**Cambio de rol:** la app vuelve a pedir el perfil al abrirse, al volver a primer plano y al entrar a la pantalla. Como el rol viaja en el token, si cambió renueva la sesión para obtener uno nuevo, y la app pasa sola a las pestañas de médico. En su Perfil, el médico aprobado ve su especialidad y su matrícula.
+Cuando el operador decide, el backend manda un push ("Tu pedido de médico", `type=DOCTOR_REQUEST`); al tocarlo se abre esta pantalla (ver [Notificaciones](#notificaciones)).
+
+**Cambio de rol:** la app vuelve a pedir el perfil al abrirse, al volver a primer plano, al entrar a la pantalla y cuando llega el push del pedido con la app abierta. Como el rol viaja en el token, si cambió renueva la sesión para obtener uno nuevo, y la app pasa sola a las pestañas de médico. En su Perfil, el médico aprobado ve su especialidad y su matrícula.
 
 ## Tratamientos
 
@@ -73,7 +75,7 @@ Cubre CU-04 (configurar recordatorio) y RF-11 (editar o eliminar un recordatorio
 
 Los horarios se eligen en el mismo formulario del tratamiento, al crearlo y al editarlo, y también desde la pantalla **Horarios** de cada tratamiento. Ahí se ve si ya está todo guardado y aparece un aviso si los horarios guardados no coinciden con la frecuencia, por ejemplo después de cambiarla. La hora se elige con botones + y − o escribiéndola.
 
-Al guardar no se borra y se crea todo de nuevo: los horarios que no cambian se conservan, los que cambian se editan (el backend mueve la toma pendiente de hoy) y recién lo que sobra se elimina y lo que falta se crea. Así se conserva el historial de tomas y el backend nunca rechaza un horario como duplicado (RN-07). El texto del recordatorio lo arma la app, por ejemplo "Tomar 400 mg de Ibuprofeno".
+Al guardar no se borra y se crea todo de nuevo: los horarios que no cambian se conservan, los que cambian se editan (el backend mueve la toma pendiente de hoy, si el nuevo horario sigue incluyendo hoy) y recién lo que sobra se elimina y lo que falta se crea. Así se conserva el historial de tomas y el backend nunca rechaza un horario como duplicado (RN-07). El texto del recordatorio lo arma la app, por ejemplo "Tomar 400 mg de Ibuprofeno".
 
 El día de inicio del tratamiento no se generan tomas anteriores a la primera toma, ni anteriores al momento de la carga si empieza hoy: la app lo indica al backend con `startTime`. Así, un tratamiento cargado a la tarde no muestra como atrasadas las tomas de la mañana. Una vez que el tratamiento empezó, `startTime` no se recalcula al editarlo, porque forma parte del historial.
 
@@ -153,6 +155,7 @@ Cubre RF-06 con notificaciones locales: el celular avisa cada toma a su hora ("R
 - **Ícono:** el de la app es una cápsula sobre el violeta de la app; el de las notificaciones es su silueta, que Android pinta de un solo color.
 - **Push de respaldo:** el backend manda un push ("Tenés una toma pendiente") si la toma sigue pendiente 15 minutos después. Para eso la app manda el token del dispositivo con `PUT /users/me/fcm-token` al entrar, al volver a primer plano y cuando Firebase lo cambia (`src/hooks/usePushTokenRegistration.ts`); el backend lo borra al cerrar sesión. Usa el token nativo de Firebase, así que por ahora funciona solo en Android. Los push llegan al mismo canal que las notificaciones locales (`defaultChannel` en `app.json`).
 - **Aviso al tutor:** el mismo push de respaldo le llega a cada tutor vinculado, como "A Ana Pérez le falta una toma", sin el medicamento. Por eso el tutor también pide el permiso de notificaciones y manda su token al entrar. Al tocar el aviso (`type=DOSE_REMINDER_CAREGIVER`) se abre ese paciente en su pestaña Hoy; el aviso no trae el nombre, así que se busca con `patientId`, y si falla se abre la lista de pacientes (`src/hooks/useOpenPatientOnCaregiverNotificationTap.ts`).
+- **Aviso del pedido de médico:** cuando el operador aprueba o rechaza el pedido, o revoca a un médico, el backend manda un push ("Tu pedido de médico") con `type=DOCTOR_REQUEST`. Al tocarlo se abre "Quiero ser médico", que muestra el estado y el motivo si lo hay; si fue aprobado, la sesión se renueva sola al volver a la app, o en el momento si la app está abierta cuando llega el push, y aparecen las pantallas de médico. Solo los avisos de tomas llevan a Hoy. Para que una revocación le llegue a quien ya es médico, el médico también manda su token al entrar.
 - **Configuración de Firebase:** la app necesita el `google-services.json` del proyecto de Firebase. Como el repo es público, no se versiona: en EAS está como archivo secreto (`GOOGLE_SERVICES_JSON`) y `app.config.js` lo toma de ahí, o de `frontend/google-services.json` en la PC.
 - **A horario exacto en Android:** sin el permiso de alarmas exactas, Android trata los avisos como aproximados y puede entregarlos hasta una hora tarde, y algunas marcas los demoran más para ahorrar batería. Por eso la app declara `USE_EXACT_ALARM` (Android 13 o superior, se concede al instalar) y `SCHEDULE_EXACT_ALARM` (Android 12) y programa cada aviso como alarma (`delivery: 'alarmClock'`), que el sistema no posterga. Probado en un Xiaomi: llega a horario con la app cerrada y el teléfono bloqueado.
 
@@ -201,9 +204,9 @@ frontend/
 │   │   ├── useDoseNotificationsSync.ts # Recalcula las notificaciones al entrar y al volver a primer plano
 │   │   ├── useFlashScrollIndicators.ts # Muestra la barra de scroll al abrir una lista en iOS
 │   │   ├── useOfflineDataSavedAt.ts # Fecha de los datos guardados que se muestran sin conexión
-│   │   ├── useOpenTodayOnNotificationTap.ts # Al tocar una notificación abre Hoy; con "La tomé" además marca la toma
+│   │   ├── useOpenTodayOnNotificationTap.ts # Al tocar un aviso de toma abre Hoy (con "La tomé" además marca la toma); al tocar el del pedido de médico abre "Quiero ser médico"
 │   │   ├── useOpenPatientOnCaregiverNotificationTap.ts # Al tocar el aviso de toma pendiente, el tutor abre a ese paciente
-│   │   └── usePushTokenRegistration.ts # Pide el permiso al entrar y manda el token de push al backend al entrar, al volver a primer plano y si cambia
+│   │   └── usePushTokenRegistration.ts # Pide el permiso al entrar y manda el token de push al backend al entrar, al volver a primer plano y si cambia (solo Android)
 │   ├── services/
 │   │   ├── api.ts          # Cliente HTTP: token en cada pedido, renovación de la sesión, copias sin conexión y errores (ApiError)
 │   │   ├── auth.ts         # Login, registro, renovación, cierre y guardado de la sesión, y baja de la cuenta
@@ -214,7 +217,7 @@ frontend/
 │   │   ├── doseEvents.ts   # Aviso de que cambió una toma fuera de Hoy, para que se recargue
 │   │   ├── notifications.ts # Permiso, canal de Android, botón "La tomé" y programar o cancelar notificaciones
 │   │   ├── doseNotifications.ts # Qué notificaciones programar según las tomas que vienen
-│   │   ├── pushToken.ts    # Token de push del dispositivo para el backend
+│   │   ├── pushToken.ts    # Token de push del dispositivo para el backend (solo Android)
 │   │   ├── appointments.ts # Citas: listar, agendar, confirmar y cancelar, médicos y pacientes con cita confirmada
 │   │   ├── caregiverLinks.ts # Vínculos tutor-paciente: listar de cada lado y quitar
 │   │   ├── caregiverRequests.ts # Solicitudes de vínculo con un tutor: buscar por email, enviar, cancelar, aceptar y rechazar
