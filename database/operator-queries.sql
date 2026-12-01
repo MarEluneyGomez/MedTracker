@@ -204,6 +204,11 @@ RETURNING id, role, doctor_request_status;
 -- texto entre comillas.
 -- Debe devolver EXACTAMENTE 1 fila. Si devuelve 0, revisar el id, el rol y que
 -- no tenga ya un pedido.
+-- No avisa por push: el mismo UPDATE deja la decision marcada como ya avisada
+-- (doctor_request_notified_status y doctor_request_notified_for, que lleva la
+-- misma fecha que doctor_requested_at; now() no cambia dentro de la sentencia).
+-- Necesita migration-doctor-request-notified.sql. Los bloques b, c y e no tocan
+-- esas columnas: sus decisiones se avisan.
 UPDATE "user"
    SET doctor_specialty = btrim('<ESPECIALIDAD>'),
        doctor_license_type = '<NATIONAL|PROVINCIAL>',
@@ -211,6 +216,8 @@ UPDATE "user"
        doctor_license_province = btrim(<'PROVINCIA' o NULL>),
        doctor_request_status = 'APPROVED',
        doctor_requested_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires',
+       doctor_request_notified_status = 'APPROVED',
+       doctor_request_notified_for = now() AT TIME ZONE 'America/Argentina/Buenos_Aires',
        updated_at = now() AT TIME ZONE 'America/Argentina/Buenos_Aires'
  WHERE id = '<ID>'
    AND role = 'DOCTOR'

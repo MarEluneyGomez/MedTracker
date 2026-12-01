@@ -4,7 +4,7 @@ Módulos funcionales del sistema, derivados de los [requerimientos funcionales](
 
 | Módulo | Descripción | Prioridad |
 |---|---|---|
-| Autenticación y gestión de usuarios | Registro e inicio de sesión de usuarios con roles `PATIENT`, `CAREGIVER` y `DOCTOR`. El auto-registro solo admite `PATIENT` o `CAREGIVER`; un paciente pide ser médico enviando su especialidad y matrícula, y un operador la verifica y la aprueba o rechaza (con motivo) por SQL; al aprobar se cancelan sus citas activas como paciente y se dan de baja sus solicitudes y vínculos de tutor (ver [Alta de médicos](../README.md#alta-de-médicos)). | Alta |
+| Autenticación y gestión de usuarios | Registro e inicio de sesión de usuarios con roles `PATIENT`, `CAREGIVER` y `DOCTOR`. El auto-registro solo admite `PATIENT` o `CAREGIVER`; un paciente pide ser médico enviando su especialidad y matrícula, y un operador la verifica y la aprueba o rechaza (con motivo) por SQL; al aprobar se cancelan sus citas activas como paciente y se dan de baja sus solicitudes y vínculos de tutor; la decisión se puede avisar por push (apagado por defecto; el bloque d completa las marcas de ya avisado y los bloques b, c y e no necesitan tocarlas) (ver [Alta de médicos](../README.md#alta-de-médicos)). | Alta |
 | Catálogo de medicamentos | Alta y búsqueda de medicamentos (nombre, forma de administración) disponibles para asociar a un tratamiento. | Alta |
 | Gestión de tratamientos | ABM de tratamientos: asociación de un medicamento a un usuario con dosis, frecuencia y vigencia. | Alta |
 | Recordatorios | Configuración de uno o más horarios de recordatorio por tratamiento. | Alta |

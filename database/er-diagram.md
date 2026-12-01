@@ -16,4 +16,4 @@ El detalle está en el [diccionario de datos](../README.md#tabla-caregiver_reque
 
 ## Atributo pendiente de dibujar en el diagrama
 
-La imagen todavía no incluye el atributo opcional `doctor_request_rejection_reason` de `USER`: el motivo del rechazo o la revocación del pedido de médico, que solo tiene valor con el pedido `REJECTED`. Ver el [diccionario de datos](../README.md#tabla-user).
+La imagen todavía no incluye el atributo opcional `doctor_request_rejection_reason` de `USER`: el motivo del rechazo o la revocación del pedido de médico, que solo tiene valor con el pedido `REJECTED`. Tampoco incluye los atributos opcionales `doctor_request_notified_status` (`APPROVED` o `REJECTED`) y `doctor_request_notified_for` de `USER`: la decisión del pedido ya avisada por push (o marcada para no avisarla). Ver el [diccionario de datos](../README.md#tabla-user).
