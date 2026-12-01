@@ -1,171 +1,62 @@
 # Diagrama de entidad-relación
 
-El diagrama Mermaid de abajo es el vigente y refleja [schema.sql](schema.sql). El significado de cada campo está en el [diccionario de datos](../README.md#diccionario-de-datos) del README.
+El modelo está en notación de Chen y refleja [schema.sql](schema.sql). La vista general tiene el modelo completo; los cinco diagramas por área repiten cada parte más grande, para leerla con comodidad. El significado de cada campo está en el [diccionario de datos](../README.md#diccionario-de-datos) del README.
 
-```mermaid
-erDiagram
-    user {
-        UUID id PK
-        VARCHAR(150) name
-        VARCHAR(255) email UK
-        VARCHAR(255) password_hash
-        user_role role
-        VARCHAR(255) fcm_token "nullable"
-        VARCHAR(100) doctor_specialty "nullable"
-        VARCHAR(20) doctor_license_type "nullable"
-        VARCHAR(20) doctor_license_number "nullable"
-        VARCHAR(100) doctor_license_province "nullable"
-        VARCHAR(20) doctor_request_status "nullable"
-        TIMESTAMP doctor_requested_at "nullable"
-        VARCHAR(255) doctor_request_rejection_reason "nullable"
-        VARCHAR(20) doctor_request_notified_status "nullable"
-        TIMESTAMP doctor_request_notified_for "nullable"
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
-        TIMESTAMP deleted_at "nullable"
-    }
+## Notación
 
-    medication {
-        SERIAL id PK
-        VARCHAR(150) name
-        VARCHAR(50) administration_form
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
-        TIMESTAMP deleted_at "nullable"
-    }
+- **Rectángulo:** entidad. Con trazo doble, entidad débil (`CAREGIVER_LINK` y `CAREGIVER_REQUEST`, que se identifican por el tutor y el paciente).
+- **Rombo:** relación. Con trazo doble, relación identificadora de una entidad débil.
+- **Óvalo:** atributo. Subrayado, clave primaria; con trazo doble, multivaluado (`days_of_week`); con óvalos propios colgando, compuesto (`doctor_request`).
+- **Línea doble:** participación total (por ejemplo, todo tratamiento pertenece a un usuario). Línea simple: participación parcial.
+- **1 y N:** cardinalidad de cada lado de la relación.
+- **Texto en cursiva entre paréntesis:** rol que cumple la entidad cuando la relación une a una entidad consigo misma: quién pide la solicitud y quién la recibe (`USER`), y qué sesión reemplaza a cuál (`REFRESH_TOKEN`).
 
-    treatment {
-        UUID id PK
-        UUID user_id FK
-        INTEGER medication_id FK
-        VARCHAR(100) dosage
-        VARCHAR(100) frequency
-        TIMESTAMP start_date
-        TIMESTAMP end_date "nullable"
-        TIME start_time "nullable"
-        TIME end_time "nullable"
-        BOOLEAN completed
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
-        TIMESTAMP deleted_at "nullable"
-    }
+Las claves foráneas no aparecen como atributos: las representan las relaciones. En los diagramas por área, una entidad que se detalla en otro se muestra solo con su clave.
 
-    reminder {
-        UUID id PK
-        UUID treatment_id FK
-        TIME time
-        VARCHAR(20)[] days_of_week "nullable"
-        INTEGER interval_days "nullable"
-        DATE start_date "nullable"
-        VARCHAR(255) message
-        BOOLEAN active
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
-        TIMESTAMP deleted_at "nullable"
-    }
+**Por qué los vínculos son entidades débiles.** `CAREGIVER_LINK` y `CAREGIVER_REQUEST` no tienen identificador propio: su clave primaria es el par (`caregiver_id`, `patient_id`), así que existen solo a partir del tutor y del paciente. Hay una sola fila por par, que se reutiliza: cortar y volver a vincularse reactiva el mismo vínculo, y una solicitud rechazada o cancelada se vuelve a abrir. Por eso no hay un discriminador que distinga varias solicitudes del mismo par. Se modelan como entidades y no como una relación N:M entre usuarios porque tienen atributos y una vida propia (estado, fechas de pedido y respuesta, baja lógica).
 
-    dose {
-        UUID id PK
-        UUID reminder_id FK
-        TIMESTAMP scheduled_at
-        TIMESTAMP confirmed_at "nullable"
-        dose_status status
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
-        TIMESTAMP deleted_at "nullable"
-    }
+## Vista general
 
-    notification {
-        UUID id PK
-        UUID user_id FK
-        UUID reminder_id FK "nullable"
-        UUID dose_id FK "nullable"
-        VARCHAR(255) message
-        BOOLEAN read
-        TIMESTAMP sent_at
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
-        TIMESTAMP deleted_at "nullable"
-    }
+Las 11 entidades con todos sus atributos y las 17 relaciones.
 
-    caregiver_link {
-        UUID caregiver_id PK, FK
-        UUID patient_id PK, FK
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
-        TIMESTAMP deleted_at "nullable"
-    }
+![Vista general del modelo](diagrama-er/general.drawio.svg)
 
-    caregiver_request {
-        UUID caregiver_id PK, FK
-        UUID patient_id PK, FK
-        VARCHAR(20) status
-        TIMESTAMP requested_at
-        TIMESTAMP responded_at "nullable"
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
-        TIMESTAMP deleted_at "nullable"
-    }
+## Usuario y sesiones
 
-    medical_appointment {
-        UUID id PK
-        UUID patient_id FK
-        UUID doctor_id FK
-        TIMESTAMP date_time
-        VARCHAR(255) reason
-        VARCHAR(50) status
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
-        TIMESTAMP deleted_at "nullable"
-    }
+`USER` con todos sus atributos, incluido el pedido para ser médico como atributo compuesto, y `REFRESH_TOKEN`, con la relación recursiva `reemplaza` de la renovación de sesión.
 
-    medical_history {
-        UUID id PK
-        UUID patient_id FK
-        UUID author_id FK "nullable"
-        VARCHAR(255) diagnosis
-        TEXT notes "nullable"
-        TIMESTAMP record_date
-        TIMESTAMP created_at
-        TIMESTAMP updated_at
-        TIMESTAMP deleted_at "nullable"
-    }
+![Usuario y sesiones](diagrama-er/usuario.drawio.svg)
 
-    refresh_token {
-        UUID id PK
-        UUID user_id FK
-        VARCHAR(64) token_hash UK
-        TIMESTAMPTZ expires_at
-        TIMESTAMPTZ created_at
-        TIMESTAMPTZ revoked_at "nullable"
-        UUID replaced_by FK "nullable"
-    }
+## Vínculos entre tutor y paciente
 
-    user ||--o{ treatment : "user_id"
-    medication ||--o{ treatment : "medication_id"
-    treatment ||--o{ reminder : "treatment_id"
-    reminder ||--o{ dose : "reminder_id"
-    user ||--o{ notification : "user_id"
-    reminder |o--o{ notification : "reminder_id"
-    dose |o--o{ notification : "dose_id"
-    user ||--o{ caregiver_link : "caregiver_id"
-    user ||--o{ caregiver_link : "patient_id"
-    user ||--o{ caregiver_request : "caregiver_id"
-    user ||--o{ caregiver_request : "patient_id"
-    user ||--o{ medical_appointment : "patient_id"
-    user ||--o{ medical_appointment : "doctor_id"
-    user ||--o{ medical_history : "patient_id"
-    user |o--o{ medical_history : "author_id"
-    user ||--o{ refresh_token : "user_id"
-    refresh_token |o--o{ refresh_token : "replaced_by"
-```
+El vínculo aceptado (`CAREGIVER_LINK`) y la solicitud (`CAREGIVER_REQUEST`), las dos entidades débiles que dependen de un tutor y un paciente.
 
-El diagrama no muestra valores por defecto, restricciones `CHECK`, los valores de los `enum` ni los índices únicos compuestos o parciales: para eso hay que mirar [schema.sql](schema.sql).
+![Vínculos entre tutor y paciente](diagrama-er/vinculos.drawio.svg)
 
-## Diagrama anterior (notación de Chen)
+## Tratamientos y medicamentos
 
-Esta imagen está desactualizada: el vigente es el diagrama Mermaid de arriba.
+![Tratamientos y medicamentos](diagrama-er/tratamientos.drawio.svg)
 
-Notación de Chen: rectángulo = entidad, rombo = relación, óvalo = atributo, subrayado = clave primaria. Rectángulo y rombo de trazo doble marcan la entidad débil `CAREGIVER_LINK` y sus relaciones identificadoras. Línea doble marca participación total.
+## Recordatorios, tomas y notificaciones
 
-![Diagrama ER](er-diagram.svg)
+![Recordatorios, tomas y notificaciones](diagrama-er/tomas.drawio.svg)
+
+## Citas e historial médico
+
+![Citas e historial médico](diagrama-er/citas.drawio.svg)
+
+## Editar los diagramas
+
+Cada SVG lleva adentro su diagrama de draw.io, así que se abre y se edita con [draw.io](https://app.diagrams.net) o con su extensión de VS Code. Al exportar, conviene guardarlo otra vez como SVG editable con el mismo nombre.
+
+## Restricciones que el diagrama no muestra
+
+La notación de Chen no expresa estas reglas, que están en [schema.sql](schema.sql):
+
+- **Únicos:** el `email` de cada usuario, el `token_hash` de cada sesión y la matrícula de un médico aprobado (no puede haber dos médicos aprobados con la misma).
+- **Una toma por recordatorio y horario:** (`reminder_id`, `scheduled_at`) es único en `dose`.
+- **Un aviso por toma y destinatario:** (`dose_id`, `user_id`) es único en `notification`.
+- **Recordatorios:** `days_of_week` e `interval_days` se excluyen, y `start_date` existe solo si hay `interval_days`.
+- **Solicitudes:** el tutor y el paciente de una solicitud son personas distintas.
+- **Pedido de médico:** los campos de la matrícula se cargan todos juntos o ninguno, la provincia solo va con una matrícula provincial y el motivo solo con un pedido rechazado.
+- **Valores posibles** de `role`, de los estados (`status`) y del tipo de matrícula, y los valores por defecto de cada columna.
