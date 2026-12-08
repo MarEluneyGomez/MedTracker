@@ -289,11 +289,19 @@ El formato del código lo aplica **Prettier** al guardar en VS Code (extensión 
 
 ## Conexión con el backend
 
-La app consume la API REST expuesta por `/backend` (ver [`/backend/README.md`](../backend/README.md)) a través de `src/services/api.ts`. La dirección se toma de la variable de entorno `EXPO_PUBLIC_API_URL`; si no está definida, se usa `http://10.0.2.2:8080`, que desde el emulador de Android apunta a la PC donde corre el backend. Desde un celular real hay que definirla con la IP de la PC en la red local, en un archivo `.env.local` (no versionado):
+La app consume la API REST expuesta por `/backend` (ver [`/backend/README.md`](../backend/README.md)) a través de `src/services/api.ts`. La dirección se toma de la variable de entorno `EXPO_PUBLIC_API_URL`; si no está definida, se usa `http://10.0.2.2:8080`, que desde el emulador de Android apunta a la PC donde corre el backend. Se define en un archivo `.env.local` (no versionado). Para usar el backend desplegado en Render, que va por HTTPS y no depende de la PC:
+
+```
+EXPO_PUBLIC_API_URL=https://medtracker-ydtj.onrender.com
+```
+
+Para usar un backend levantado en la PC, desde un celular real, va la IP de la PC en la red local:
 
 ```
 EXPO_PUBLIC_API_URL=http://192.168.0.10:8080
 ```
+
+Después de cambiar la dirección hay que reiniciar el front con `npx expo start --dev-client -c`, porque la variable queda fija en el código que arma. Render está en el plan gratis: si estuvo un rato sin uso, el primer pedido puede tardar un par de minutos y mientras tanto la app muestra "Sin conexión" (ver [Ejecución](../README.md#ejecución)).
 
 ## Referencias
 
