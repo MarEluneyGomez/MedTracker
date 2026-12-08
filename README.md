@@ -47,7 +47,7 @@ Grupo 145.
 |---|---|
 | Informe final (PDF) | _Pendiente_ |
 | Video de presentación | _Pendiente_ |
-| Sistema desplegado | La base de datos está publicada en Neon (PostgreSQL administrado). El backend y la app se ejecutan como se describe en [Ejecución](#ejecución). |
+| Sistema desplegado | Backend en Render, por HTTPS: [medtracker-ydtj.onrender.com](https://medtracker-ydtj.onrender.com). Base de datos en Neon (PostgreSQL administrado). La app se ejecuta como se describe en [Ejecución](#ejecución). |
 
 ---
 
@@ -58,6 +58,7 @@ Grupo 145.
 | Frontend / App móvil | React Native con Expo y TypeScript; se compila con EAS Build |
 | Backend / API | Spring Boot (Java) |
 | Base de datos | PostgreSQL (hosteado en Neon) |
+| Despliegue del backend | Render, como servicio web con Docker ([`backend/Dockerfile`](backend/Dockerfile)) |
 | Notificaciones push | Notificaciones locales en la app (primer aviso) y Firebase Cloud Messaging (FCM) desde el backend como respaldo, y para avisar la decisión sobre un pedido de médico (cliente real con `medtracker.push.provider=fcm`; por defecto `log`, simulado, y con los dos jobs apagados) |
 | Autenticación | JWT propio, manejado en el backend (Spring Boot) |
 | Control de versiones | Git / GitHub |
@@ -71,7 +72,9 @@ Cada parte tiene su README con el detalle; este es el orden para levantar el sis
 
 1. **Base de datos (PostgreSQL):** aplicar [`database/schema.sql`](database/schema.sql) (ver [Base de datos](#base-de-datos)). La conexión va en `database/.env.local`, a partir de [`database/.env.example`](database/.env.example).
 2. **Backend (Java 21, Spring Boot):** definir las variables de entorno de [`backend/.env.example`](backend/.env.example) (como mínimo la base y `JWT_SECRET`) y correr `./mvnw spring-boot:run` desde `backend/`. Ver [`backend/README.md`](backend/README.md).
-3. **App (Node.js, Expo):** copiar [`frontend/.env.example`](frontend/.env.example) a `frontend/.env.local` con la IP de la PC, instalar con `npm install` y levantar con `npx expo start --dev-client`, con el development build instalado en el celular. Ver [`frontend/README.md`](frontend/README.md).
+3. **App (Node.js, Expo):** copiar [`frontend/.env.example`](frontend/.env.example) a `frontend/.env.local` con la dirección del backend, instalar con `npm install` y levantar con `npx expo start --dev-client`, con el development build instalado en el celular. Ver [`frontend/README.md`](frontend/README.md).
+
+**Backend desplegado en Render.** No hace falta levantar los pasos 1 y 2: la app puede usar el backend publicado, con `EXPO_PUBLIC_API_URL=https://medtracker-ydtj.onrender.com` en `frontend/.env.local`. Se despliega desde `main` con [`backend/Dockerfile`](backend/Dockerfile), y las credenciales (base, `JWT_SECRET`) se cargan solo en el panel de Render. Está en el plan gratis: se apaga tras 15 minutos sin pedidos, y el primero después puede tardar un par de minutos en despertarlo (mientras tanto, la app muestra "Sin conexión"). Antes de una demo conviene despertarlo abriendo la dirección en el navegador: una respuesta 401 significa que ya está andando. Mientras está apagado no corren los procesos automáticos, como el aviso push de respaldo y la omisión de tomas vencidas.
 
 Las credenciales reales (base, JWT, Firebase) nunca se versionan: los `.env.local` y `google-services.json` están en `.gitignore`.
 
@@ -119,6 +122,8 @@ MedTracker/
 │   │   │       └── application.properties
 │   │   └── test/                # Tests
 │   ├── .env.example             # Variables de entorno del backend, sin valores reales
+│   ├── Dockerfile               # Imagen para desplegar el backend en Render
+│   ├── .dockerignore            # Lo que no entra en la imagen (build, IDE y credenciales)
 │   └── pom.xml
 │
 ├── database/
