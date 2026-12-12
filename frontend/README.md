@@ -284,7 +284,7 @@ npx eas-cli@latest build --profile preview --platform android
 
 La configuración de Firebase sale de la variable secreta `GOOGLE_SERVICES_JSON` del entorno `preview` de EAS, así que `google-services.json` no hace falta en el repo. Cada build sube el número de versión y se instala encima del anterior; también reemplaza al development build, porque tienen el mismo paquete y la misma firma. Un cambio en el código llega a este APK solo con un build nuevo.
 
-APK actual (versión 3): [descargar](https://expo.dev/artifacts/eas/SKRllYPvQz-NxqmHdNN5BWJklQu6Ninw321TGkAmCgs.apk). Antes de usarlo conviene despertar Render abriendo su dirección en el navegador (ver [Conexión con el backend](#conexión-con-el-backend)).
+APK actual (versión 4): [descargar](https://expo.dev/artifacts/eas/GXH9PJ8Jr0bG-dMSkIVS06XszqLDWzxzjMLRYlpsB4I.apk). Antes de usarlo conviene despertar Render abriendo su dirección en el navegador (ver [Conexión con el backend](#conexión-con-el-backend)).
 
 Para agregar dependencias usar `npx expo install <paquete>` en vez de `npm install`, así se instala la versión compatible con el SDK de Expo.
 

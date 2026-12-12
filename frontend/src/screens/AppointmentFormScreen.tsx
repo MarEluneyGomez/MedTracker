@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -47,8 +47,10 @@ function slotsFor(day: Date, now: Date): string[] {
 export default function AppointmentFormScreen() {
   const { user } = useAuth();
   const navigation = useNavigation<NativeStackNavigationProp<AppointmentsStackParamList>>();
+  const route = useRoute();
+  const patient = route.params as { patientId: string; patientName: string } | undefined;
   const [doctors, setDoctors] = useState<Doctor[]>([]);
-  const [loadingDoctors, setLoadingDoctors] = useState(true);
+  const [loadingDoctors, setLoadingDoctors] = useState(!patient);
   const [doctor, setDoctor] = useState<Doctor | null>(null);
   const [date, setDate] = useState(new Date());
   const [time, setTime] = useState<string | null>(null);
@@ -58,6 +60,9 @@ export default function AppointmentFormScreen() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    if (patient) {
+      return;
+    }
     getDoctors()
       .then(setDoctors)
       .catch((e) =>
@@ -67,6 +72,8 @@ export default function AppointmentFormScreen() {
   }, []);
 
   const slots = slotsFor(date, new Date());
+  const patientId = patient?.patientId ?? user?.id;
+  const doctorId = patient ? user?.id : doctor?.id;
 
   function handleDateChange(day: Date) {
     setDate(day);
@@ -75,7 +82,7 @@ export default function AppointmentFormScreen() {
 
   function validate(): FieldErrors {
     const errors: FieldErrors = {};
-    if (!doctor) {
+    if (!patient && !doctor) {
       errors.doctor = 'Elegí el médico.';
     }
     if (!time) {
@@ -92,15 +99,15 @@ export default function AppointmentFormScreen() {
   async function handleSave() {
     const errors = validate();
     setFieldErrors(errors);
-    if (Object.keys(errors).length > 0 || !user || !doctor || !time) {
+    if (Object.keys(errors).length > 0 || !patientId || !doctorId || !time) {
       return;
     }
     setError(null);
     setSaving(true);
     try {
       await createAppointment({
-        patientId: user.id,
-        doctorId: doctor.id,
+        patientId,
+        doctorId,
         dateTime: `${toDayString(date)}T${time}:00`,
         reason,
       });
@@ -129,12 +136,16 @@ export default function AppointmentFormScreen() {
         persistentScrollbar
       >
         <Text style={styles.title}>Nueva cita</Text>
-        <DoctorPicker
-          doctors={doctors}
-          selected={doctor}
-          onSelect={setDoctor}
-          error={fieldErrors.doctor}
-        />
+        {patient ? (
+          <Text style={styles.patient}>Paciente: {patient.patientName}</Text>
+        ) : (
+          <DoctorPicker
+            doctors={doctors}
+            selected={doctor}
+            onSelect={setDoctor}
+            error={fieldErrors.doctor}
+          />
+        )}
         <DateField
           label="Fecha"
           value={date}
@@ -159,7 +170,9 @@ export default function AppointmentFormScreen() {
         <View style={styles.notice}>
           <Ionicons name="information-circle-outline" size={22} color={colors.textSecondary} />
           <Text style={styles.noticeText}>
-            Al agendar la cita, el médico va a poder ver y cargar tu historial médico.
+            {patient
+              ? 'La cita queda pendiente hasta que el paciente la confirme.'
+              : 'Al agendar la cita, el médico va a poder ver y cargar tu historial médico.'}
           </Text>
         </View>
         {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -181,6 +194,10 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 28,
     fontWeight: 'bold',
+    color: colors.text,
+  },
+  patient: {
+    fontSize: 18,
     color: colors.text,
   },
   message: {

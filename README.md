@@ -48,7 +48,7 @@ Grupo 145.
 | Informe final (PDF) | _Pendiente_ |
 | Video de presentación | _Pendiente_ |
 | Sistema desplegado | Backend en Render, por HTTPS: [medtracker-ydtj.onrender.com](https://medtracker-ydtj.onrender.com). Base de datos en Neon (PostgreSQL administrado). La app se ejecuta como se describe en [Ejecución](#ejecución). |
-| App para Android (APK) | [Descargar el APK final](https://expo.dev/artifacts/eas/SKRllYPvQz-NxqmHdNN5BWJklQu6Ninw321TGkAmCgs.apk). Funciona contra el backend en Render; antes de usarla conviene abrir la dirección de Render en el navegador, porque en el plan gratis se apaga tras 15 minutos sin uso. |
+| App para Android (APK) | [Descargar el APK final](https://expo.dev/artifacts/eas/GXH9PJ8Jr0bG-dMSkIVS06XszqLDWzxzjMLRYlpsB4I.apk). Funciona contra el backend en Render; antes de usarla conviene abrir la dirección de Render en el navegador, porque en el plan gratis se apaga tras 15 minutos sin uso. |
 
 ---
 
