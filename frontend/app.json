@@ -35,6 +35,15 @@
           "defaultChannel": "dose-reminders",
           "sounds": ["./assets/sounds/recordatorio.wav"]
         }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/android-icon-foreground.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#6A5ACD"
+        }
       ]
     ],
     "extra": {
