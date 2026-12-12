@@ -276,6 +276,16 @@ npx expo start --dev-client
 
 Abrir MedTracker en el celular, que tiene que estar en la misma red que la PC, y elegir la PC en la lista de servidores o escanear el QR de la terminal. Los cambios en el código se ven al guardar, sin recompilar.
 
+**APK final** (para instalar la app sin PC). El perfil `preview` de `eas.json` arma un APK que lleva el código adentro y usa el backend desplegado en Render (`https://medtracker-ydtj.onrender.com`), así que funciona sin la PC ni el front prendido:
+
+```bash
+npx eas-cli@latest build --profile preview --platform android
+```
+
+La configuración de Firebase sale de la variable secreta `GOOGLE_SERVICES_JSON` del entorno `preview` de EAS, así que `google-services.json` no hace falta en el repo. Cada build sube el número de versión y se instala encima del anterior; también reemplaza al development build, porque tienen el mismo paquete y la misma firma. Un cambio en el código llega a este APK solo con un build nuevo.
+
+APK actual (versión 3): [descargar](https://expo.dev/artifacts/eas/SKRllYPvQz-NxqmHdNN5BWJklQu6Ninw321TGkAmCgs.apk). Antes de usarlo conviene despertar Render abriendo su dirección en el navegador (ver [Conexión con el backend](#conexión-con-el-backend)).
+
 Para agregar dependencias usar `npx expo install <paquete>` en vez de `npm install`, así se instala la versión compatible con el SDK de Expo.
 
 Antes de dar por terminado un cambio:
