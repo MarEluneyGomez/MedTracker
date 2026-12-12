@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import AppButton from '../components/AppButton';
 import Logo from '../components/Logo';
 import Screen from '../components/Screen';
@@ -44,7 +44,7 @@ export default function LoginScreen() {
 
   return (
     <Screen hasHeader>
-      <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <Image source={require('../../assets/icon.png')} style={styles.icon} />
         <Logo />
         <Text style={styles.title}>Iniciar sesión</Text>
@@ -72,16 +72,17 @@ export default function LoginScreen() {
             <AppButton title="Entrar como médico" onPress={() => signInAs('medico@demo.com')} />
           </View>
         ) : null}
-      </View>
+      </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
-    justifyContent: 'center',
+    flexGrow: 1,
     gap: 16,
+    paddingTop: 24,
+    paddingBottom: 24,
   },
   icon: {
     width: 72,
