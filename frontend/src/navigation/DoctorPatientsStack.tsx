@@ -1,4 +1,5 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import AppointmentFormScreen from '../screens/AppointmentFormScreen';
 import DoctorPatientsScreen from '../screens/DoctorPatientsScreen';
 import MedicalHistoryFormScreen from '../screens/MedicalHistoryFormScreen';
 import MedicalHistoryScreen from '../screens/MedicalHistoryScreen';
@@ -19,6 +20,11 @@ export default function DoctorPatientsStack() {
       <Stack.Screen
         name="MedicalHistoryForm"
         component={MedicalHistoryFormScreen}
+        options={backHeaderOptions}
+      />
+      <Stack.Screen
+        name="AppointmentForm"
+        component={AppointmentFormScreen}
         options={backHeaderOptions}
       />
     </Stack.Navigator>

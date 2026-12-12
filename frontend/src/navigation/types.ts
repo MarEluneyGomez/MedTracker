@@ -25,6 +25,7 @@ export type DoctorPatientsStackParamList = {
   PatientsList: undefined;
   PatientHistory: { patientId: string; patientName: string };
   MedicalHistoryForm: { patientId: string; patientName: string };
+  AppointmentForm: { patientId: string; patientName: string };
 };
 
 export type CaregiverStackParamList = {

@@ -114,10 +114,16 @@ export default function MedicalHistoryScreen() {
           <View style={styles.header}>
             <Text style={styles.title}>{patient?.patientName ?? 'Historial médico'}</Text>
             {patient ? (
-              <AppButton
-                title="Agregar registro"
-                onPress={() => navigation.navigate('MedicalHistoryForm', patient)}
-              />
+              <>
+                <AppButton
+                  title="Agregar registro"
+                  onPress={() => navigation.navigate('MedicalHistoryForm', patient)}
+                />
+                <AppButton
+                  title="Agendar cita"
+                  onPress={() => navigation.navigate('AppointmentForm', patient)}
+                />
+              </>
             ) : null}
           </View>
         }
