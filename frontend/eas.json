@@ -10,6 +10,17 @@
       "android": {
         "buildType": "apk"
       }
+    },
+    "preview": {
+      "distribution": "internal",
+      "environment": "preview",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://medtracker-ydtj.onrender.com"
+      },
+      "android": {
+        "buildType": "apk"
+      }
     }
   }
 }
