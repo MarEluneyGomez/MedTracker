@@ -45,8 +45,8 @@ Grupo 145.
 
 | Material | Enlace |
 |---|---|
-| Informe final (PDF) | [Ver en Google Drive](https://drive.google.com/file/d/1A82AgyHnjPu2n6PZ3VZFr-RZbRYGOoCu/view?usp=sharing) |
-| Video de presentación | [Ver en YouTube](https://youtu.be/MeB8QGsw4Dw) |
+| Informe final (PDF) | [Ver en el repositorio](docs/Informe_Final_MedTracker.pdf) o [en Google Drive](https://drive.google.com/file/d/1A82AgyHnjPu2n6PZ3VZFr-RZbRYGOoCu/view?usp=sharing) |
+| Video de presentación | [Ver en YouTube](https://www.youtube.com/watch?v=knaGisiF6M4) |
 | Sistema desplegado | Backend en Render, por HTTPS: [medtracker-ydtj.onrender.com](https://medtracker-ydtj.onrender.com). Base de datos en Neon (PostgreSQL administrado). La app se ejecuta como se describe en [Ejecución](#ejecución). |
 | App para Android (APK) | [Descargar el APK final](https://expo.dev/artifacts/eas/GXH9PJ8Jr0bG-dMSkIVS06XszqLDWzxzjMLRYlpsB4I.apk). Funciona contra el backend en Render; antes de usarla conviene abrir la dirección de Render en el navegador, porque en el plan gratis se apaga tras 15 minutos sin uso. |
 
@@ -139,7 +139,8 @@ MedTracker/
 │
 ├── docs/
 │   ├── modulos.md               # Listado de módulos funcionales y prioridad
-│   └── arquitectura.md          # Arquitectura, stack y justificación técnica
+│   ├── arquitectura.md          # Arquitectura, stack y justificación técnica
+│   └── Informe_Final_MedTracker.pdf # Informe final del proyecto
 │
 ├── .vscode/
 │   └── settings.json           # Formateo automático al guardar (Prettier)
