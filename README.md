@@ -2,8 +2,6 @@
 
 Aplicación móvil orientada a facilitar la adherencia a tratamientos médicos mediante recordatorios programados, registro de tomas y seguimiento del cumplimiento a lo largo del tiempo.
 
-> **Nota:** este documento describe el estado actual del proyecto: la API del backend, el modelo de datos, los requerimientos y los casos de uso. Las secciones marcadas como pendientes o "a confirmar" todavía no están resueltas.
-
 ---
 
 ## Tabla de contenidos
@@ -45,7 +43,7 @@ Grupo 145.
 
 | Material | Enlace |
 |---|---|
-| Informe final (PDF) | [Ver en el repositorio](docs/Informe_Final_MedTracker.pdf) o [en Google Drive](https://drive.google.com/file/d/1A82AgyHnjPu2n6PZ3VZFr-RZbRYGOoCu/view?usp=sharing) |
+| Informe final (PDF) | [Ver el informe](docs/Informe_Final_MedTracker.pdf) |
 | Video de presentación | [Ver en YouTube](https://www.youtube.com/watch?v=knaGisiF6M4) |
 | Sistema desplegado | Backend en Render, por HTTPS: [medtracker-ydtj.onrender.com](https://medtracker-ydtj.onrender.com). Base de datos en Neon (PostgreSQL administrado). La app se ejecuta como se describe en [Ejecución](#ejecución). |
 | App para Android (APK) | [Descargar el APK final](https://expo.dev/artifacts/eas/GXH9PJ8Jr0bG-dMSkIVS06XszqLDWzxzjMLRYlpsB4I.apk). Funciona contra el backend en Render; antes de usarla conviene abrir la dirección de Render en el navegador, porque en el plan gratis se apaga tras 15 minutos sin uso. |
@@ -295,7 +293,7 @@ Un vínculo entre un tutor y un paciente nace de una solicitud: el paciente busc
 
 - `POST /caregiver-links/register` se elimina: un paciente ya no puede crear un vínculo sin la aceptación del tutor.
 - Para vincular a un tutor, el paciente lo busca por su email completo (`POST /caregiver-requests/caregiver-search`) y le manda la solicitud con el `id` que devuelve (`POST /caregiver-requests`).
-- Hacen falta una pantalla del paciente para buscar, enviar, ver el estado y cancelar, y una del tutor para ver las recibidas y aceptarlas o rechazarlas.
+- La app tiene una pantalla del paciente para buscar, enviar, ver el estado y cancelar, y una del tutor para ver las recibidas y aceptarlas o rechazarlas.
 - Los listados de vínculos (`GET /caregiver-links...`) y la baja (`DELETE /caregiver-links/{caregiverId}/{patientId}`) no cambian.
 
 **Limitaciones conocidas de las solicitudes.**
@@ -343,7 +341,7 @@ El access token deja de servir de inmediato (401), porque el filtro JWT comprueb
 
 **Qué se conserva.** Los tratamientos, recordatorios, tomas, notificaciones, el historial médico, el nombre y el email no se modifican. El email **sigue ocupado**: registrarse otra vez con él responde 409 "El email ya está registrado". Como la baja es lógica y no toca el historial, el nombre de un autor dado de baja sigue visible en las entradas que escribió.
 
-**Médicos.** No pueden usar este endpoint (403), tampoco el paciente que pasó a ser médico por la aprobación de su pedido; qué hacer con esa baja es una decisión de producto pendiente. El alta la aprueba un operador (ver [Alta de médicos](#alta-de-médicos)) y la API no ofrece forma de darlos de baja.
+**Médicos.** No pueden usar este endpoint (403), tampoco el paciente que pasó a ser médico por la aprobación de su pedido: la baja de un médico no está contemplada. El alta la aprueba un operador (ver [Alta de médicos](#alta-de-médicos)) y la API no ofrece forma de darlos de baja.
 
 **Efectos en los demás accesos.** Valen para cualquier usuario con `user.deleted_at` no nulo:
 
@@ -352,7 +350,7 @@ El access token deja de servir de inmediato (401), porque el filtro JWT comprueb
 - `PUT /medical-appointments/{id}/status` sobre una cita con el paciente o el médico dados de baja solo admite `CANCELLED`; otro estado responde 409 "La otra persona de la cita ya no está activa; la cita solo se puede cancelar". Este chequeo es el último, después del 404, del 409 "La cita ya fue cancelada" y del 403 del médico; como la baja cancela las citas, lo normal es recibir el 409 de cita cancelada.
 - `PUT /users/me/fcm-token` de un usuario ya dado de baja responde 401: lo rechaza el filtro JWT. El token nuevo se guarda con un `UPDATE` condicional, y solo si la baja sucede entre la autenticación y el guardado no se escribe y responde 404. Si el token enviado es igual al ya guardado, ese `UPDATE` no se ejecuta: una baja concurrente en esa ventana (mínima) no se detecta, se responde 204 y el token se les quita igual a los otros usuarios que lo tuvieran.
 
-**Cambio de contrato para el frontend:** hay un endpoint nuevo y hace falta una pantalla de baja que pida la contraseña como confirmación. Tras el 204, la app debe cerrar la sesión local (borrar sus tokens). El 403 por contraseña incorrecta **no** es una sesión vencida (a diferencia de un 401): no hay que refrescar ni desloguear, solo avisar y dejar reintentar. También puede responder 429.
+**Cambio de contrato para el frontend:** hay un endpoint nuevo, y la app tiene una pantalla de baja que pide la contraseña como confirmación. Tras el 204 cierra la sesión local (borra sus tokens). El 403 por contraseña incorrecta **no** es una sesión vencida (a diferencia de un 401): la app no refresca ni cierra la sesión, solo avisa y deja reintentar. También puede responder 429.
 
 **Limitaciones conocidas de la baja de cuenta.**
 
@@ -544,7 +542,7 @@ Se ejecuta un bloque a la vez, reemplazando antes los valores entre `< >` (no ej
 
 **Matrículas repetidas.** El índice único parcial `user_doctor_license_approved_key` cubre solo los pedidos `APPROVED` de usuarios no dados de baja, y compara tipo, número en forma canónica (mayúsculas, solo letras y dígitos, sin ceros iniciales: `012-345` y `12345` son la misma) y provincia en minúsculas. Dos pedidos `PENDING` con la misma matrícula se aceptan: el operador lo ve en el contador de la bandeja, y la segunda aprobación falla por el índice. Dar de baja a un médico (a mano, porque la API no lo permite) libera su matrícula. El índice distingue tildes: por la API la provincia se guarda siempre con su nombre canónico, pero en el bloque d hay que escribirla así a mano ("Córdoba", no "Cordoba"), porque la base no valida la lista de provincias ni el formato del número.
 
-**Qué cambia para el médico aprobado.** Cada usuario tiene un solo rol, así que deja de usar la aplicación como paciente. Al aprobar se cancelan sus citas `PENDING` y `CONFIRMED` como paciente y se dan de baja sus solicitudes y vínculos de tutor como paciente. Conserva el resto (tratamientos incluidos), pero el job de generación de dosis, la omisión automática y el push dejan de procesarlo: sus tomas `PENDING` quedan como están. Crear o editar un recordatorio, reabrir un tratamiento y `POST /doses/register` todavía pueden generar tomas para un médico; esas tomas no reciben push ni se omiten solas. Además, no se le pueden crear tratamientos, citas ni historial como paciente (400 de usuario con otro rol), tampoco puede buscar tutores ni enviarles solicitudes de vínculo (403), no puede dar de alta medicamentos (403) y no puede darse de baja con `POST /users/me/deactivate` (403; decisión de producto pendiente).
+**Qué cambia para el médico aprobado.** Cada usuario tiene un solo rol, así que deja de usar la aplicación como paciente. Al aprobar se cancelan sus citas `PENDING` y `CONFIRMED` como paciente y se dan de baja sus solicitudes y vínculos de tutor como paciente. Conserva el resto (tratamientos incluidos), pero el job de generación de dosis, la omisión automática y el push dejan de procesarlo: sus tomas `PENDING` quedan como están. Crear o editar un recordatorio, reabrir un tratamiento y `POST /doses/register` todavía pueden generar tomas para un médico; esas tomas no reciben push ni se omiten solas. Además, no se le pueden crear tratamientos, citas ni historial como paciente (400 de usuario con otro rol), tampoco puede buscar tutores ni enviarles solicitudes de vínculo (403), no puede dar de alta medicamentos (403) y no puede darse de baja con `POST /users/me/deactivate` (403; la baja de un médico no está contemplada).
 
 **Cuándo se ve el rol nuevo.** El rol viaja dentro del JWT, y `POST /auth/refresh` lo vuelve a leer de la base. Con el token anterior a la aprobación, el único chequeo que decide con el rol del token es el alta de medicamentos (`MedicationService`), así que un médico recién aprobado todavía puede crear medicamentos hasta que lo renueve. El frontend renueva la sesión cuando recibe un 401 y también cuando detecta un cambio de rol al volver a leer el usuario (`AuthContext.reloadUser`, que corre al restaurar la sesión y al volver la app a primer plano): para ver el modo médico no hace falta cerrar sesión.
 
@@ -587,15 +585,15 @@ Para auditar los médicos existentes: `SELECT id, name, email, created_at, docto
 
 **Cambio de contrato para el frontend:**
 
-- Hay un endpoint nuevo, `PUT /users/me/doctor-request`, y falta la pantalla "Quiero ser médico".
-- Antes de enviar, la pantalla debe avisar que ser médico implica dejar de usar la aplicación como paciente.
+- Hay un endpoint nuevo, `PUT /users/me/doctor-request`, que usa la pantalla "Quiero ser médico".
+- Antes de enviar, la pantalla avisa que ser médico implica dejar de usar la aplicación como paciente.
 - Tras la aprobación no hace falta cerrar sesión: la app renueva la sesión al detectar el cambio de rol (`AuthContext.reloadUser`).
 - El propio usuario trae `doctorRequest`, con `status`, `specialty`, `licenseType`, `licenseNumber`, `licenseProvince`, `requestedAt` y `rejectionReason` (el motivo cargado por el operador; `null` si el estado no es `REJECTED` o no se cargó ninguno).
 - Los listados de usuarios y de médicos y el perfil reducido traen cuatro campos nuevos; agregar campos no rompe al frontend actual.
 - Al aprobar a alguien como médico, sus solicitudes de vínculo pendientes se dan de baja: si el tutor intenta aceptar una que tenía en pantalla, recibe 404 y no 409.
-- El selector de rol del registro todavía ofrece "Médico", que la API rechaza con 400.
-- Cuando cambia el rol hay que cancelar los avisos locales de tomas ya programados.
-- Las pantallas de médico y de citas deberían decidir por la posición en la cita (`doctorId === user.id`) y no por el rol: quien pasa a ser médico sigue viendo las citas que tuvo como paciente (las que estaban activas, ya `CANCELLED`).
+- Quien elige "Médico" al registrarse carga su matrícula en el mismo formulario: la app crea la cuenta como paciente y envía el pedido. La API sigue rechazando con 400 un registro con rol médico.
+- Cuando el rol deja de ser paciente, la app cancela los avisos locales de tomas ya programados.
+- La pantalla de citas del médico muestra solo las citas en las que figura como médico (`doctorId === user.id`): las que tuvo como paciente (las que estaban activas, ya `CANCELLED`) no aparecen.
 
 **Limitaciones conocidas del alta de médicos.**
 
@@ -611,7 +609,7 @@ Para auditar los médicos existentes: `SELECT id, name, email, created_at, docto
 - El formato del número de matrícula está sin verificar.
 - El límite de envíos vive en memoria.
 - Un pedido `APPROVED` conserva en `doctor_requested_at` la fecha del pedido; no hay un campo con la fecha de aprobación. `doctor_request_notified_for` tampoco lo es: copia la fecha del pedido avisado.
-- Qué hacer con la baja de un médico está pendiente de decisión.
+- La baja de un médico no está contemplada: ni la app ni la API la ofrecen.
 - Cualquier usuario autenticado ve el nombre, la especialidad y la matrícula de los médicos aprobados.
 - Los tests usan repositorios mockeados: las migraciones, el SQL de operadores, el `UPDATE` del pedido y los filtros por rol de las consultas están sin verificar contra una base real.
 
@@ -697,10 +695,10 @@ Un job (`DosePushScheduler`) envía un push al paciente dueño del tratamiento y
   - No activar el nivel DEBUG para `com.google` ni `com.google.firebase`.
   - Las credenciales en JSON pasan por el `Environment` de Spring; si algún día se agrega actuator, usar `show-values=never`.
   - No se hizo escaneo de CVEs de las dependencias.
-  - Falta migrar de `setToken` a `setFid` (deprecado en firebase-admin 9.10.0; sigue funcionando).
+  - Usa `setToken`, deprecado en firebase-admin 9.10.0 en favor de `setFid`; sigue funcionando.
 - **Tomas cargadas con `POST /doses/register`:** reciben push igual que las generadas automáticamente, cuando pasa la demora, la toma sigue `PENDING` y está dentro de la ventana de recuperación.
 - **Un solo token por usuario:** hay un único `fcm_token` por usuario. Si alguien tiene la sesión abierta en dos celulares y cierra sesión en uno, pierde el push hasta que el otro vuelva a mandar el token con `PUT /users/me/fcm-token`. Vale igual para pacientes y tutores.
-- **Frontend:** en Android, la app registra el token de push con `PUT /users/me/fcm-token` para `PATIENT` y `CAREGIVER` (en iOS todavía no), pide el permiso de notificaciones y crea el canal de Android; el tutor, al tocar el aviso, navega al paciente usando `data.patientId` (el `data.type` es `DOSE_REMINDER_CAREGIVER`). El teléfono del tutor necesita una build con EAS que incluya estos cambios. El médico todavía no registra el token.
+- **Frontend:** en Android, la app registra el token de push con `PUT /users/me/fcm-token` para `PATIENT`, `CAREGIVER` y `DOCTOR` (en iOS no), pide el permiso de notificaciones y crea el canal de Android; el tutor, al tocar el aviso, navega al paciente usando `data.patientId` (el `data.type` es `DOSE_REMINDER_CAREGIVER`). El médico todavía no registra el token.
 - **Operación:** se enciende con `MEDTRACKER_PUSH_ENABLED=true`. Para corridas locales o pruebas contra la base compartida, dejarlo apagado o limitarlo con `MEDTRACKER_PUSH_ALLOWED_USER_IDS`. El job consulta la base en cada intervalo y puede impedir que Neon se suspenda por inactividad.
 
 #### Aviso de la decisión sobre el pedido de médico
@@ -716,7 +714,7 @@ Usa además `medtracker.push.provider`, las propiedades de FCM y `medtracker.pus
 
 > **PELIGRO: avisos reales.** Con `provider=fcm`, el job encendido y `allowed-user-ids` vacío se envían avisos REALES. Con `provider=log` las decisiones quedan marcadas como avisadas sin entregar nada y no se reintentan al cambiar a `fcm`.
 
-- **Qué está pendiente:** el par (`doctor_request_status`, `doctor_requested_at`) distinto del par ya avisado (`doctor_request_notified_status`, `doctor_request_notified_for`). Así un reenvío vuelto a rechazar y una revocación se avisan sin que la API ni los bloques b, c y e toquen las marcas. El bloque d las completa para no avisar.
+- **Qué se avisa:** el par (`doctor_request_status`, `doctor_requested_at`) distinto del par ya avisado (`doctor_request_notified_status`, `doctor_request_notified_for`). Así un reenvío vuelto a rechazar y una revocación se avisan sin que la API ni los bloques b, c y e toquen las marcas. El bloque d las completa para no avisar.
 - **A quién:** usuario no dado de baja, con `fcm_token` no vacío, y `APPROVED` con rol `DOCTOR` o `REJECTED` con rol `PATIENT` (se vuelve a verificar al reservar).
 - **Contenido:** título "Tu pedido de médico". Aprobado: "Fue aprobado. Abrí la app para ver el modo médico." Rechazado o revocado: "Hay una decisión sobre tu pedido. Abrí la app para ver el detalle." Datos `type=DOCTOR_REQUEST` y `status` (`APPROVED` o `REJECTED`). Nunca lleva el motivo, el nombre, el email ni la matrícula. TTL de 24 horas.
 - **Solo push:** no se guarda ninguna `notification`.
@@ -727,14 +725,13 @@ Usa además `medtracker.push.provider`, las propiedades de FCM y `medtracker.pus
   - Si la app cae entre la reserva y el envío, o falla la restauración, ese aviso se pierde.
   - Tras un timeout de lectura puede llegar un aviso duplicado.
   - Los envíos fallidos vuelven al frente de la cola. Con fallas sostenidas del envío (timeouts de 5 s de conexión y 10 s de lectura), unos pocos envíos pueden agotar el tope de 45 s del ciclo y los siguientes no se intentan mientras dure la falla. El reintento sin límite es una decisión aceptada.
-  - El logout borra el `fcm_token` y solo las pantallas del paciente y del tutor lo vuelven a registrar: una revocación posterior no llega a un médico que cerró sesión (el frontend debería registrar el token también como `DOCTOR`).
+  - El logout borra el `fcm_token`: quien cerró sesión recibe el aviso recién cuando vuelve a entrar y la app registra el token de nuevo.
   - La decisión puede cambiar entre la reserva y el envío: puede salir un aviso desactualizado, que el ciclo siguiente corrige.
   - La reserva, la restauración y la limpieza del token esperan el `FOR UPDATE` de un operador que tenga una transacción abierta.
   - Si la app se apaga entre la reserva y el envío, el aviso se pierde, y un ciclo puede superar la espera de apagado.
   - Un `Error` en el envío restaura las marcas pero corta el ciclo (igual que el job de tomas).
   - El job consulta la base en cada intervalo y puede impedir que Neon se suspenda por inactividad.
   - Las decisiones tomadas entre la migración y el encendido se avisan al encender.
-  - Falta que el frontend trate `data.type=DOCTOR_REQUEST` al tocar el aviso.
   - Las consultas nuevas no se probaron contra una base real.
 
 ---
