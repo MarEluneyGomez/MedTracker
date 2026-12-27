@@ -1,6 +1,6 @@
 # Diagrama de entidad-relación
 
-El modelo está en notación de Chen y refleja [schema.sql](schema.sql). La vista general tiene el modelo completo; los cinco diagramas por área repiten cada parte más grande, para leerla con comodidad. El significado de cada campo está en el [diccionario de datos](../README.md#diccionario-de-datos) del README.
+El modelo está en notación de Chen y refleja [schema.sql](schema.sql). La vista general tiene el modelo completo; los cinco diagramas por área repiten cada parte más grande, para leerla con comodidad. El significado de cada campo está en el [diccionario de datos](../docs/base-de-datos.md#diccionario-de-datos).
 
 ## Notación
 

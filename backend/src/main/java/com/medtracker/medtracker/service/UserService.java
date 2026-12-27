@@ -34,7 +34,7 @@ public class UserService {
     private final Clock clock;
 
     // Roles que se pueden elegir al registrarse. DOCTOR no: lo da de alta
-    // un operador (ver "Alta de médicos" en el README), si no cualquiera
+    // un operador (ver "Alta de médicos" en docs/flujos-especiales.md), si no cualquiera
     // podría auto-asignarse médico y la RN-09 no tendría sentido.
     private static final Set<User.Role> SELF_REGISTRATION_ROLES = Set.of(User.Role.PATIENT, User.Role.CAREGIVER);
 

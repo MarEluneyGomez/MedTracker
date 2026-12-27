@@ -4,7 +4,7 @@ API REST del sistema de seguimiento de medicación, construida con **Spring Boot
 
 ## Estado actual
 
-Cada módulo del modelo de datos tiene su capa completa (entidad, repositorio, servicio, controller REST y DTO). El listado de módulos y endpoints está en la sección [Módulos del backend](../README.md#módulos-del-backend) del README principal. Ver [`/docs/arquitectura.md`](../docs/arquitectura.md) para el detalle de la arquitectura en capas y la justificación del stack.
+Cada módulo del modelo de datos tiene su capa completa (entidad, repositorio, servicio, controller REST y DTO). El listado de módulos y endpoints está en la sección [Módulos del backend](../docs/api.md#módulos-del-backend) de `docs/api.md`. Ver [`/docs/arquitectura.md`](../docs/arquitectura.md) para el detalle de la arquitectura en capas y la justificación del stack.
 
 ## Estructura
 
@@ -72,10 +72,10 @@ Los tests que no levantan el contexto completo (MockMvc) no necesitan la variabl
 
 ## Base de datos
 
-El esquema se define en [`/database/schema.sql`](../database/schema.sql) y se aplica sobre PostgreSQL (Neon). Ver la sección [Base de datos](../README.md#base-de-datos) del README principal para el detalle de cómo aplicarlo.
+El esquema se define en [`/database/schema.sql`](../database/schema.sql) y se aplica sobre PostgreSQL (Neon). Ver la sección [Base de datos](../docs/base-de-datos.md#base-de-datos) de `docs/base-de-datos.md` para el detalle de cómo aplicarlo.
 
 ## Referencias
 
-- [README principal](../README.md): requerimientos, reglas de negocio, diccionario de datos y casos de uso.
+- [README principal](../README.md): resumen del proyecto, con [requerimientos y reglas de negocio](../docs/requerimientos.md), [diccionario de datos](../docs/base-de-datos.md#diccionario-de-datos) y [casos de uso](../docs/casos-de-uso.md) en `docs/`.
 - [Arquitectura](../docs/arquitectura.md)
 - [Listado de módulos](../docs/modulos.md)

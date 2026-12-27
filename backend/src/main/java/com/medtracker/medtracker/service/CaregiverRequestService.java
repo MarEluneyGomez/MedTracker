@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-// Solicitudes de vínculo tutor-paciente (ver README). El usuario propio sale del
+// Solicitudes de vínculo tutor-paciente (ver docs/flujos-especiales.md). El usuario propio sale del
 // token, pero su rol y vigencia se leen de la base: un token viejo no alcanza.
 // Una solicitud no da acceso a nada; el vínculo nace solo al aceptarla.
 @Service
