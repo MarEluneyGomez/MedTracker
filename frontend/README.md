@@ -38,7 +38,7 @@ La sesión (usuario y tokens) se guarda cifrada en el dispositivo (`expo-secure-
 
 ## Pedido para ser médico
 
-El backend no deja registrarse como médico: un paciente pide serlo con su especialidad y matrícula (`PUT /users/me/doctor-request`) y un operador la verifica y aprueba o rechaza por SQL (ver [Alta de médicos](../README.md#alta-de-médicos)). Se puede pedir de dos maneras:
+El backend no deja registrarse como médico: un paciente pide serlo con su especialidad y matrícula (`PUT /users/me/doctor-request`) y un operador la verifica y aprueba o rechaza por SQL (ver [Alta de médicos](../docs/flujos-especiales.md#alta-de-médicos)). Se puede pedir de dos maneras:
 
 - **En el registro:** al elegir "Médico" aparece el formulario de matrícula. La app crea la cuenta como paciente, inicia sesión y envía el pedido. Si la cuenta se crea pero el pedido no se puede enviar, la persona entra igual y se le avisa que puede reenviarlo desde Perfil.
 - **Desde Perfil > "Quiero ser médico"** (solo pacientes).
@@ -315,6 +315,6 @@ Después de cambiar la dirección hay que reiniciar el front con `npx expo start
 
 ## Referencias
 
-- [README principal](../README.md): requerimientos, reglas de negocio y casos de uso (base para las pantallas a implementar).
+- [README principal](../README.md): resumen del proyecto, con [requerimientos y reglas de negocio](../docs/requerimientos.md) y [casos de uso](../docs/casos-de-uso.md) en `docs/` (base para las pantallas a implementar).
 - [Arquitectura](../docs/arquitectura.md)
 - [Listado de módulos](../docs/modulos.md)
